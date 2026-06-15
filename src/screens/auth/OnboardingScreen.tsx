@@ -1,5 +1,8 @@
 import React, { useState, useRef } from 'react'
-import { View, Text, TouchableOpacity, StyleSheet, FlatList, Dimensions, ListRenderItem } from 'react-native'
+import {
+  View, Text, ImageBackground, TouchableOpacity,
+  StyleSheet, FlatList, Dimensions, ListRenderItem,
+} from 'react-native'
 import { SafeAreaView } from 'react-native-safe-area-context'
 import { NativeStackNavigationProp } from '@react-navigation/native-stack'
 import { AuthStackParams } from '../../navigation/types'
@@ -12,79 +15,29 @@ interface Slide {
   key: string
   title: string
   desc: string
-  accent: string
-  border: string
-  illustration: React.ReactNode
+  image: ReturnType<typeof require>
 }
 
 const { width: SCREEN_W } = Dimensions.get('window')
-
-function DocIllustration() {
-  return (
-    <View style={{ width: 48, height: 42, position: 'relative' }}>
-      <View style={[i.rect, { left: 0, top: 0, width: 20, height: 4, backgroundColor: '#4F46E5' }]} />
-      <View style={[i.rect, { left: 0, top: 8, width: 32, height: 3, backgroundColor: '#C7D2FE' }]} />
-      <View style={[i.rect, { left: 0, top: 14, width: 28, height: 3, backgroundColor: '#C7D2FE' }]} />
-      <View style={[i.rect, { left: 0, top: 20, width: 30, height: 3, backgroundColor: '#C7D2FE' }]} />
-    </View>
-  )
-}
-
-function ConvertIllustration() {
-  return (
-    <View style={{ width: 48, height: 42, position: 'relative' }}>
-      <View style={[i.rect, { left: 0, top: 0, width: 20, height: 4, backgroundColor: '#10B981' }]} />
-      <View style={[i.rect, { left: 0, top: 8, width: 30, height: 3, backgroundColor: '#A7F3D0' }]} />
-      <View style={[i.rect, { left: 0, top: 14, width: 24, height: 3, backgroundColor: '#A7F3D0' }]} />
-      <View style={{ position: 'absolute', right: 0, bottom: 0, width: 18, height: 18, borderRadius: 9, backgroundColor: '#10B981', alignItems: 'center', justifyContent: 'center' }}>
-        <Text style={{ color: '#fff', fontSize: 11, fontWeight: '700' }}>✓</Text>
-      </View>
-    </View>
-  )
-}
-
-function ShareIllustration() {
-  return (
-    <View style={{ width: 48, height: 42, alignItems: 'center', justifyContent: 'center', gap: 6 }}>
-      <View style={{ width: 32, height: 3, borderRadius: 2, backgroundColor: '#FDE68A' }} />
-      <View style={{ width: 24, height: 3, borderRadius: 2, backgroundColor: '#FDE68A' }} />
-      <View style={{ flexDirection: 'row', gap: 6, marginTop: 4 }}>
-        <View style={{ width: 10, height: 10, borderRadius: 5, backgroundColor: '#F59E0B' }} />
-        <View style={{ width: 10, height: 10, borderRadius: 5, backgroundColor: '#4F46E5' }} />
-        <View style={{ width: 10, height: 10, borderRadius: 5, backgroundColor: '#10B981' }} />
-      </View>
-    </View>
-  )
-}
-
-const i = StyleSheet.create({
-  rect: { position: 'absolute', borderRadius: 2 },
-})
 
 const SLIDES: Slide[] = [
   {
     key: '1',
     title: 'Create in seconds',
-    desc: 'Generate professional estimates,\ninvoices and receipts instantly.',
-    accent: '#EEF2FF',
-    border: '#C7D2FE',
-    illustration: <DocIllustration />,
+    desc: 'Generate professional estimates, invoices and receipts instantly.',
+    image: require('../../assets/onboarding1.png'),
   },
   {
     key: '2',
     title: 'Convert & track',
-    desc: 'Turn estimates into invoices,\nmark paid, generate receipts.',
-    accent: '#ECFDF5',
-    border: '#A7F3D0',
-    illustration: <ConvertIllustration />,
+    desc: 'Turn estimates into invoices, mark paid, generate receipts.',
+    image: require('../../assets/onboarding2.png'),
   },
   {
     key: '3',
     title: 'Share anywhere',
-    desc: 'Download PDF, share via WhatsApp,\nGmail, or any app on your phone.',
-    accent: '#FFFBEB',
-    border: '#FDE68A',
-    illustration: <ShareIllustration />,
+    desc: 'Download PDF, share via WhatsApp, Gmail, or any app on your phone.',
+    image: require('../../assets/onboarding3.png'),
   },
 ]
 
@@ -102,17 +55,21 @@ export default function OnboardingScreen({ navigation }: Props) {
   }
 
   const renderItem: ListRenderItem<Slide> = ({ item }) => (
-    <View style={styles.slide}>
-      <View style={[styles.illustrationBox, { backgroundColor: item.accent, borderColor: item.border }]}>
-        {item.illustration}
+    <ImageBackground
+      source={item.image}
+      style={styles.slide}
+      resizeMode="cover"
+    >
+      <View style={styles.fade} pointerEvents="none" />
+      <View style={styles.textBlock}>
+        <Text style={styles.title}>{item.title}</Text>
+        <Text style={styles.desc}>{item.desc}</Text>
       </View>
-      <Text style={styles.title}>{item.title}</Text>
-      <Text style={styles.desc}>{item.desc}</Text>
-    </View>
+    </ImageBackground>
   )
 
   return (
-    <SafeAreaView style={styles.safe}>
+    <View style={styles.container}>
       <FlatList
         ref={listRef}
         data={SLIDES}
@@ -124,54 +81,86 @@ export default function OnboardingScreen({ navigation }: Props) {
         scrollEnabled={false}
         style={{ flex: 1 }}
       />
-      <View style={styles.footer}>
+
+      <SafeAreaView edges={['bottom']} style={styles.footer}>
         <View style={styles.dots}>
-          {SLIDES.map((_, i) => (
-            <View key={i} style={[styles.dot, i === index && styles.dotActive]} />
+          {SLIDES.map((_, idx) => (
+            <View
+              key={idx}
+              style={[
+                styles.dot,
+                idx === index && styles.dotActive,
+              ]}
+            />
           ))}
         </View>
-        <TouchableOpacity style={styles.primary} onPress={handleNext}>
-          <Text style={styles.primaryText}>{index === SLIDES.length - 1 ? 'Create account' : 'Next'}</Text>
+
+        <TouchableOpacity
+          style={styles.primary}
+          activeOpacity={0.85}
+          onPress={handleNext}
+        >
+          <Text style={styles.primaryText}>
+            {index === SLIDES.length - 1 ? 'Create account' : 'Next'}
+          </Text>
         </TouchableOpacity>
+
         {index === SLIDES.length - 1 && (
           <TouchableOpacity onPress={() => navigation.navigate('Login')}>
             <Text style={styles.loginLink}>
-              Already have an account? <Text style={styles.linkAccent}>Log in</Text>
+              Already have an account?{' '}
+              <Text style={styles.linkAccent}>Log in</Text>
             </Text>
           </TouchableOpacity>
         )}
-      </View>
-    </SafeAreaView>
+      </SafeAreaView>
+    </View>
   )
 }
 
 const styles = StyleSheet.create({
-  safe: { flex: 1, backgroundColor: '#FFFFFF' },
+  container: { flex: 1, backgroundColor: '#fff' },
   slide: {
     width: SCREEN_W,
     flex: 1,
-    alignItems: 'center',
-    justifyContent: 'center',
-    paddingHorizontal: 40,
-    gap: 16,
+    justifyContent: 'flex-end',
   },
-  illustrationBox: {
-    width: 100,
+  fade: {
+    position: 'absolute',
+    bottom: 0,
+    left: 0,
+    right: 0,
     height: 100,
-    borderRadius: 24,
-    borderWidth: 1,
-    alignItems: 'center',
-    justifyContent: 'center',
-    marginBottom: 8,
+    backgroundColor: 'rgba(255,255,255,0.82)',
   },
-  title: { fontSize: 20, fontWeight: '700', color: '#0F172A', textAlign: 'center', letterSpacing: -0.3 },
-  desc: { fontSize: 14, color: '#64748B', textAlign: 'center', lineHeight: 21 },
-  footer: { paddingHorizontal: 24, paddingBottom: 16, gap: 12 },
+  textBlock: {
+    paddingHorizontal: 32,
+    paddingBottom: 10,
+    gap: 8,
+  },
+  title: {
+    fontSize: 24,
+    fontWeight: '700',
+    color: '#0F172A',
+    letterSpacing: -0.4,
+  },
+  desc: {
+    fontSize: 14,
+    color: '#64748B',
+    lineHeight: 22,
+  },
+  footer: {
+    backgroundColor: '#fff',
+    paddingHorizontal: 24,
+    paddingTop: 12,
+    paddingBottom: 8,
+    gap: 12,
+  },
   dots: { flexDirection: 'row', justifyContent: 'center', gap: 6 },
   dot: { width: 6, height: 6, borderRadius: 3, backgroundColor: '#E2E8F0' },
-  dotActive: { width: 20, backgroundColor: '#4F46E5' },
+  dotActive: { width: 24, backgroundColor: '#5B50E7' },
   primary: {
-    backgroundColor: '#4F46E5',
+    backgroundColor: '#5B50E7',
     borderRadius: 12,
     height: 50,
     alignItems: 'center',
@@ -179,5 +168,5 @@ const styles = StyleSheet.create({
   },
   primaryText: { fontSize: 16, fontWeight: '600', color: '#FFFFFF' },
   loginLink: { fontSize: 13, color: '#64748B', textAlign: 'center' },
-  linkAccent: { color: '#4F46E5', fontWeight: '600' },
+  linkAccent: { color: '#5B50E7', fontWeight: '600' },
 })

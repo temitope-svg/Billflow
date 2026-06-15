@@ -13,7 +13,7 @@ import { SafeAreaView } from 'react-native-safe-area-context'
 import { NativeStackNavigationProp } from '@react-navigation/native-stack'
 import { AuthStackParams } from '../../navigation/types'
 import { supabase } from '../../lib/supabase'
-import InvoicioLogo from '../../components/auth/InvoicioLogo'
+import BillflowLogo from '../../components/auth/BillflowLogo'
 import AuthInput from '../../components/auth/AuthInput'
 
 type Props = {
@@ -53,7 +53,7 @@ export default function LoginScreen({ navigation }: Props) {
       <KeyboardAvoidingView behavior={Platform.OS === 'ios' ? 'padding' : undefined} style={{ flex: 1 }}>
         <ScrollView contentContainerStyle={styles.scroll} keyboardShouldPersistTaps="handled" showsVerticalScrollIndicator={false}>
           <View style={styles.logoRow}>
-            <InvoicioLogo size={44} />
+            <BillflowLogo size={44} />
             <Text style={styles.heading}>Welcome back</Text>
             <Text style={styles.sub}>Log in to your account</Text>
           </View>
