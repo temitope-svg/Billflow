@@ -8,6 +8,7 @@ import {
   KeyboardAvoidingView,
   Platform,
   Alert,
+  Image,
 } from 'react-native'
 import { SafeAreaView } from 'react-native-safe-area-context'
 import { NativeStackNavigationProp } from '@react-navigation/native-stack'
@@ -110,13 +111,7 @@ export default function LoginScreen({ navigation }: Props) {
 }
 
 function GoogleG() {
-  return (
-    <View style={{ width: 18, height: 18, marginRight: 8 }}>
-      <View style={{ width: 18, height: 18, borderRadius: 9, backgroundColor: '#E8F0FE', alignItems: 'center', justifyContent: 'center' }}>
-        <Text style={{ fontSize: 11, fontWeight: '700', color: '#4285F4' }}>G</Text>
-      </View>
-    </View>
-  )
+  return <Image source={require('../../assets/Google.png')} style={{ width: 18, height: 18, marginRight: 8 }} resizeMode="contain" />
 }
 
 const styles = StyleSheet.create({

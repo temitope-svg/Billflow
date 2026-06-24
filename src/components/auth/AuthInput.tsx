@@ -1,5 +1,6 @@
 import React, { useState } from 'react'
 import { View, Text, TextInput, TouchableOpacity, StyleSheet, TextInputProps } from 'react-native'
+import { Eye, EyeOff } from 'lucide-react-native'
 
 interface Props extends TextInputProps {
   label: string
@@ -24,7 +25,7 @@ export default function AuthInput({ label, isPassword, error, ...rest }: Props) 
         />
         {isPassword && (
           <TouchableOpacity onPress={() => setVisible(!visible)} hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}>
-            <Text style={styles.toggle}>{visible ? 'Hide' : 'Show'}</Text>
+            {visible ? <EyeOff size={18} color="#94A3B8" /> : <Eye size={18} color="#94A3B8" />}
           </TouchableOpacity>
         )}
       </View>
@@ -48,6 +49,5 @@ const styles = StyleSheet.create({
   inputNormal: { borderColor: '#E2E8F0' },
   inputError: { borderColor: '#EF4444' },
   input: { flex: 1, fontSize: 15, color: '#0F172A' },
-  toggle: { fontSize: 13, color: '#4F46E5', fontWeight: '500' },
-  error: { fontSize: 12, color: '#EF4444', marginTop: 4 },
+error: { fontSize: 12, color: '#EF4444', marginTop: 4 },
 })

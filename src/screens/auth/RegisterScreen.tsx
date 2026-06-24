@@ -8,6 +8,7 @@ import {
   KeyboardAvoidingView,
   Platform,
   Alert,
+  Image,
 } from 'react-native'
 import { SafeAreaView } from 'react-native-safe-area-context'
 import { NativeStackNavigationProp } from '@react-navigation/native-stack'
@@ -23,9 +24,10 @@ export default function RegisterScreen({ navigation }: Props) {
   const [name, setName] = useState('')
   const [email, setEmail] = useState('')
   const [password, setPassword] = useState('')
+  const [confirmPassword, setConfirmPassword] = useState('')
   const [agreed, setAgreed] = useState(false)
   const [loading, setLoading] = useState(false)
-  const [errors, setErrors] = useState<{ name?: string; email?: string; password?: string; terms?: string }>({})
+  const [errors, setErrors] = useState<{ name?: string; email?: string; password?: string; confirmPassword?: string; terms?: string }>({})
 
   const validate = () => {
     const e: typeof errors = {}
@@ -33,6 +35,8 @@ export default function RegisterScreen({ navigation }: Props) {
     if (!email.trim()) e.email = 'Email is required'
     else if (!/\S+@\S+\.\S+/.test(email)) e.email = 'Enter a valid email'
     if (password.length < 8) e.password = 'Password must be at least 8 characters'
+    if (!confirmPassword) e.confirmPassword = 'Please confirm your password'
+    else if (confirmPassword !== password) e.confirmPassword = 'Passwords do not match'
     if (!agreed) e.terms = 'You must accept the terms'
     setErrors(e)
     return Object.keys(e).length === 0
@@ -86,6 +90,17 @@ export default function RegisterScreen({ navigation }: Props) {
             error={errors.password}
             isPassword
           />
+          <AuthInput
+            label="Confirm password"
+            placeholder="Re-enter your password"
+            value={confirmPassword}
+            onChangeText={setConfirmPassword}
+            error={errors.confirmPassword}
+            isPassword
+          />
+          {confirmPassword !== password && (
+            <Text style={styles.hint}>Both passwords must match exactly before you can proceed.</Text>
+          )}
 
           <TouchableOpacity style={styles.termsRow} onPress={() => setAgreed(!agreed)} activeOpacity={0.7}>
             <View style={[styles.checkbox, agreed && styles.checkboxActive]}>
@@ -128,13 +143,7 @@ export default function RegisterScreen({ navigation }: Props) {
 }
 
 function GoogleG() {
-  return (
-    <View style={{ width: 18, height: 18, marginRight: 8 }}>
-      <View style={{ width: 18, height: 18, borderRadius: 9, backgroundColor: '#E8F0FE', alignItems: 'center', justifyContent: 'center' }}>
-        <Text style={{ fontSize: 11, fontWeight: '700', color: '#4285F4' }}>G</Text>
-      </View>
-    </View>
-  )
+  return <Image source={require('../../assets/Google.png')} style={{ width: 18, height: 18, marginRight: 8 }} resizeMode="contain" />
 }
 
 const styles = StyleSheet.create({
@@ -159,6 +168,7 @@ const styles = StyleSheet.create({
   termsText: { flex: 1, fontSize: 13, color: '#64748B', lineHeight: 20 },
   link: { color: '#4F46E5', fontWeight: '500' },
   fieldError: { fontSize: 12, color: '#EF4444', marginBottom: 10, marginTop: -2 },
+  hint: { fontSize: 12, color: '#94A3B8', marginTop: -8, marginBottom: 14 },
   primary: {
     backgroundColor: '#4F46E5',
     borderRadius: 12,

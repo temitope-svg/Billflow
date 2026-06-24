@@ -1,6 +1,7 @@
 import React, { useState } from 'react'
 import { View, TouchableOpacity, StyleSheet, Text, Modal, Pressable } from 'react-native'
 import { createBottomTabNavigator, BottomTabBarProps } from '@react-navigation/bottom-tabs'
+import { Home, FileText, Users, Settings } from 'lucide-react-native'
 import { MainTabParams } from './types'
 import { DocumentType } from '../types/database'
 import HomeStack from './stacks/HomeStack'
@@ -17,6 +18,15 @@ const DOC_TYPES: { type: DocumentType; label: string; desc: string; accent: stri
   { type: 'invoice', label: 'Invoice', desc: 'Bill a client for your work', accent: '#3730A3', iconBg: '#C7D2FE', symbol: '🧾' },
   { type: 'receipt', label: 'Receipt', desc: 'Confirm a payment was received', accent: '#0F172A', iconBg: '#FFFBEB', symbol: '✅' },
 ]
+
+function TabIcon({ name, color }: { name: string; color: string }) {
+  const size = 22
+  if (name === 'HomeTab') return <Home size={size} color={color} />
+  if (name === 'DocumentsTab') return <FileText size={size} color={color} />
+  if (name === 'ClientsTab') return <Users size={size} color={color} />
+  if (name === 'SettingsTab') return <Settings size={size} color={color} />
+  return null
+}
 
 function TabBar({ state, descriptors, navigation }: BottomTabBarProps) {
   const [showCreate, setShowCreate] = useState(false)
@@ -92,6 +102,7 @@ function TabBar({ state, descriptors, navigation }: BottomTabBarProps) {
               ? options.title
               : route.name.replace('Tab', '')
 
+          const iconColor = isFocused ? '#4F46E5' : '#94A3B8'
           return (
             <TouchableOpacity
               key={route.key}
@@ -99,8 +110,8 @@ function TabBar({ state, descriptors, navigation }: BottomTabBarProps) {
               onPress={() => { if (!isFocused) navigation.navigate(route.name) }}
               activeOpacity={0.7}
             >
+              <TabIcon name={route.name} color={iconColor} />
               <Text style={[styles.tabLabel, isFocused && styles.tabLabelActive]}>{label as string}</Text>
-              {isFocused && <View style={styles.dot} />}
             </TouchableOpacity>
           )
         })}
@@ -171,10 +182,9 @@ const styles = StyleSheet.create({
     paddingTop: 8,
     alignItems: 'center',
   },
-  tab: { flex: 1, alignItems: 'center', paddingTop: 4, gap: 4 },
+  tab: { flex: 1, alignItems: 'center', paddingTop: 4, gap: 3 },
   tabLabel: { fontSize: 10, color: '#94A3B8', fontWeight: '500' },
   tabLabelActive: { color: '#4F46E5', fontWeight: '600' },
-  dot: { width: 4, height: 4, borderRadius: 2, backgroundColor: '#4F46E5' },
   createBtn: { flex: 1, alignItems: 'center', justifyContent: 'center', marginTop: -24 },
   createInner: {
     width: 52,
