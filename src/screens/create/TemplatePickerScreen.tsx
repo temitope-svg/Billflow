@@ -2,6 +2,7 @@ import React, { useEffect, useState } from 'react'
 import {
   View,
   Text,
+  Image,
   ScrollView,
   TouchableOpacity,
   StyleSheet,
@@ -11,45 +12,14 @@ import {
 import { SafeAreaView } from 'react-native-safe-area-context'
 import { NativeStackNavigationProp } from '@react-navigation/native-stack'
 import { RouteProp } from '@react-navigation/native'
+import { ChevronLeft, Check, LayoutGrid, Circle, Zap, BookOpen, ImageOff } from 'lucide-react-native'
 import { CreateStackParams } from '../../navigation/types'
 import { getTemplates } from '../../services/documents'
-import { Template, DocumentType } from '../../types/database'
+import { Template, DocumentType, StyleTag } from '../../types/database'
 
 type Props = {
   navigation: NativeStackNavigationProp<CreateStackParams, 'TemplatePicker'>
   route: RouteProp<CreateStackParams, 'TemplatePicker'>
-}
-
-// ── Template visual config ────────────────────────────────────
-
-interface Visual {
-  bg: string
-  accent: string
-  accentFaint: string
-  labelColor: string
-  dark: boolean
-  headerBar?: boolean
-  dashed?: boolean
-  hasCircle?: boolean
-}
-
-const VISUALS: Record<string, Visual> = {
-  'Indigo Clean':  { bg: '#EEF2FF', accent: '#4F46E5', accentFaint: '#C7D2FE', labelColor: '#3730A3', dark: false },
-  'Minimal Grey':  { bg: '#F8FAFC', accent: '#64748B', accentFaint: '#E2E8F0', labelColor: '#0F172A', dark: false },
-  'Bold Amber':    { bg: '#FFFBEB', accent: '#F59E0B', accentFaint: '#FDE68A', labelColor: '#92400E', dark: false, headerBar: true },
-  'Fresh Teal':    { bg: '#F0FDF4', accent: '#10B981', accentFaint: '#A7F3D0', labelColor: '#065F46', dark: false },
-  'Classic Mono':  { bg: '#F8FAFC', accent: '#94A3B8', accentFaint: '#E2E8F0', labelColor: '#0F172A', dark: false },
-  'Dark Pro':      { bg: '#1E293B', accent: '#4F46E5', accentFaint: '#334155', labelColor: '#94A3B8', dark: true },
-  'Coral Bold':    { bg: '#FFF1F2', accent: '#E11D48', accentFaint: '#FECDD3', labelColor: '#9F1239', dark: false, headerBar: true },
-  'Fresh Green':   { bg: '#ECFDF5', accent: '#10B981', accentFaint: '#A7F3D0', labelColor: '#065F46', dark: false, hasCircle: true },
-  'Warm Amber':    { bg: '#FFFBEB', accent: '#F59E0B', accentFaint: '#FDE68A', labelColor: '#92400E', dark: false },
-  'Paper Slip':    { bg: '#F8FAFC', accent: '#CBD5E1', accentFaint: '#E2E8F0', labelColor: '#0F172A', dark: false, dashed: true },
-}
-
-const fallbackVisual = (type: DocumentType): Visual => {
-  if (type === 'estimate') return VISUALS['Indigo Clean']
-  if (type === 'receipt')  return VISUALS['Fresh Green']
-  return VISUALS['Indigo Clean']
 }
 
 const DOC_TYPE_LABEL: Record<DocumentType, string> = {
@@ -58,7 +28,31 @@ const DOC_TYPE_LABEL: Record<DocumentType, string> = {
   receipt: 'RECEIPT',
 }
 
-const STYLE_FILTER_LABELS = ['All', 'Minimal', 'Bold', 'Classic'] as const
+const DEFAULT_ACCENT = '#4F46E5'
+
+const STYLE_TAG_LABEL: Record<StyleTag, string> = {
+  minimal: 'Minimal',
+  bold: 'Bold',
+  classic: 'Classic',
+}
+
+const STYLE_TAG_COLORS: Record<StyleTag, { bg: string; fg: string }> = {
+  minimal: { bg: '#EEF2FF', fg: '#3730A3' },
+  bold: { bg: '#D3F4E4', fg: '#0E6E58' },
+  classic: { bg: '#F3E9CE', fg: '#A67C3D' },
+}
+
+const FILTERS: { key: 'All' | StyleTag; label: string; Icon: typeof LayoutGrid }[] = [
+  { key: 'All', label: 'All', Icon: LayoutGrid },
+  { key: 'minimal', label: 'Minimal', Icon: Circle },
+  { key: 'bold', label: 'Bold', Icon: Zap },
+  { key: 'classic', label: 'Classic', Icon: BookOpen },
+]
+
+const getAccent = (template: Template): string => {
+  const config = template.layout_config as { accentColor?: string } | null
+  return config?.accentColor ?? DEFAULT_ACCENT
+}
 
 function TemplateCard({ template, selected, docType, onPress }: {
   template: Template
@@ -66,57 +60,49 @@ function TemplateCard({ template, selected, docType, onPress }: {
   docType: DocumentType
   onPress: () => void
 }) {
-  const v = VISUALS[template.name] ?? fallbackVisual(docType)
+  const [loadState, setLoadState] = useState<'loading' | 'loaded' | 'error'>('loading')
+  const accent = getAccent(template)
   const typeLabel = DOC_TYPE_LABEL[docType]
+  const tag = template.style_tag ? STYLE_TAG_COLORS[template.style_tag] : null
 
   return (
     <TouchableOpacity
-      style={[c.card, selected && { borderColor: v.accent, borderWidth: 2 }]}
+      style={[c.card, selected && { borderColor: accent, borderWidth: 2 }]}
       onPress={onPress}
-      activeOpacity={0.8}
+      activeOpacity={0.85}
     >
-      {/* Preview */}
-      <View style={[c.preview, { backgroundColor: v.bg }]}>
-        {v.headerBar ? (
-          <View style={[c.headerBar, { backgroundColor: v.accent }]}>
-            <Text style={c.headerBarText}>{typeLabel}</Text>
-          </View>
-        ) : v.hasCircle ? (
-          <View style={c.circleRow}>
-            <View style={[c.circle, { backgroundColor: v.accent }]}>
-              <Text style={{ color: '#fff', fontSize: 8 }}>✓</Text>
-            </View>
-            <Text style={[c.typeTag, { color: v.labelColor }]}>{typeLabel}</Text>
-          </View>
+      <View style={c.preview}>
+        {template.thumbnail_url && loadState !== 'error' ? (
+          <Image
+            source={{ uri: template.thumbnail_url }}
+            style={c.previewImage}
+            resizeMode="cover"
+            onLoadEnd={() => setLoadState('loaded')}
+            onError={() => setLoadState('error')}
+          />
         ) : (
-          <View style={c.previewTop}>
-            <View style={[c.logoBox, { backgroundColor: v.dark ? v.accent : v.accent }]} />
-            <Text style={[c.typeTag, { color: v.labelColor }]}>{typeLabel}</Text>
+          <View style={c.previewFallback}>
+            <ImageOff size={22} color="#94A3B8" />
+            <Text style={c.previewFallbackText}>{typeLabel}</Text>
           </View>
         )}
-        <View style={[c.line, { backgroundColor: v.accentFaint, width: '80%' }]} />
-        <View style={[c.line, { backgroundColor: v.accentFaint, width: '60%' }]} />
-        <View style={[c.divider, { backgroundColor: v.accentFaint }]} />
-        <View style={[c.line, { backgroundColor: v.accentFaint }]} />
-        <View style={[c.line, { backgroundColor: v.accentFaint }]} />
-        {v.dashed && (
-          <View style={[c.dashedLine, { borderColor: v.accentFaint }]} />
+        {loadState === 'loading' && template.thumbnail_url && (
+          <View style={c.previewLoading}>
+            <ActivityIndicator color={accent} />
+          </View>
         )}
-        {!v.headerBar && (
-          <View style={c.previewCta}>
-            <View style={[c.ctaBar, { backgroundColor: v.dark ? v.accent : v.accent, width: '50%' }]} />
+        {selected && (
+          <View style={[c.checkBadge, { backgroundColor: accent }]}>
+            <Check size={12} color="#FFFFFF" strokeWidth={3} />
           </View>
         )}
       </View>
 
-      {/* Footer */}
-      <View style={[c.cardFoot, v.dark && { backgroundColor: '#1E293B', borderTopColor: '#334155' }]}>
-        <Text style={[c.cardName, v.dark && { color: v.labelColor }, selected && { color: v.accent }]} numberOfLines={1}>
-          {template.name}
-        </Text>
-        {selected && (
-          <View style={[c.check, { backgroundColor: v.accent }]}>
-            <Text style={{ color: '#fff', fontSize: 8 }}>✓</Text>
+      <View style={c.cardFoot}>
+        <Text style={c.cardName} numberOfLines={1}>{template.name}</Text>
+        {tag && (
+          <View style={[c.tagPill, { backgroundColor: tag.bg }]}>
+            <Text style={[c.tagPillText, { color: tag.fg }]}>{STYLE_TAG_LABEL[template.style_tag!]}</Text>
           </View>
         )}
       </View>
@@ -128,7 +114,7 @@ export default function TemplatePickerScreen({ navigation, route }: Props) {
   const { documentType, parentId } = route.params
   const [templates, setTemplates] = useState<Template[]>([])
   const [selected, setSelected] = useState<string | null>(null)
-  const [filter, setFilter] = useState<string>('All')
+  const [filter, setFilter] = useState<'All' | StyleTag>('All')
   const [loading, setLoading] = useState(true)
 
   useEffect(() => {
@@ -144,7 +130,7 @@ export default function TemplatePickerScreen({ navigation, route }: Props) {
 
   const displayed = filter === 'All'
     ? templates
-    : templates.filter(t => t.style_tag?.toLowerCase() === filter.toLowerCase())
+    : templates.filter(t => t.style_tag === filter)
 
   const handleUse = () => {
     if (!selected) { Alert.alert('Select a template first'); return }
@@ -162,7 +148,7 @@ export default function TemplatePickerScreen({ navigation, route }: Props) {
       {/* Nav bar */}
       <View style={s.navBar}>
         <TouchableOpacity onPress={() => navigation.goBack()} style={s.backBtn}>
-          <Text style={s.backArrow}>←</Text>
+          <ChevronLeft size={22} color="#64748B" />
         </TouchableOpacity>
         <View style={{ flex: 1 }}>
           <Text style={s.navTitle}>Choose template</Text>
@@ -172,11 +158,15 @@ export default function TemplatePickerScreen({ navigation, route }: Props) {
 
       {/* Filter chips */}
       <ScrollView horizontal showsHorizontalScrollIndicator={false} style={s.chips} contentContainerStyle={s.chipsContent}>
-        {STYLE_FILTER_LABELS.map(f => (
-          <TouchableOpacity key={f} style={[s.chip, f === filter && s.chipActive]} onPress={() => setFilter(f)}>
-            <Text style={[s.chipText, f === filter && s.chipTextActive]}>{f}</Text>
-          </TouchableOpacity>
-        ))}
+        {FILTERS.map(f => {
+          const active = f.key === filter
+          return (
+            <TouchableOpacity key={f.key} style={[s.chip, active && s.chipActive]} onPress={() => setFilter(f.key)}>
+              <f.Icon size={13} color={active ? '#4F46E5' : '#64748B'} />
+              <Text style={[s.chipText, active && s.chipTextActive]}>{f.label}</Text>
+            </TouchableOpacity>
+          )
+        })}
       </ScrollView>
 
       {loading ? (
@@ -210,6 +200,8 @@ export default function TemplatePickerScreen({ navigation, route }: Props) {
 }
 
 const CARD_W = '48%'
+// A4 aspect ratio (210mm × 297mm)
+const A4_RATIO = 210 / 297
 
 const c = StyleSheet.create({
   card: {
@@ -220,19 +212,39 @@ const c = StyleSheet.create({
     overflow: 'hidden',
     backgroundColor: '#FFFFFF',
   },
-  preview: { padding: 10, minHeight: 110, gap: 3 },
-  previewTop: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 4 },
-  logoBox: { width: 18, height: 18, borderRadius: 4 },
-  typeTag: { fontSize: 7, fontWeight: '700' },
-  headerBar: { height: 14, borderRadius: 3, justifyContent: 'center', paddingHorizontal: 5, marginBottom: 5 },
-  headerBarText: { color: '#fff', fontSize: 7, fontWeight: '700' },
-  circleRow: { flexDirection: 'row', alignItems: 'center', gap: 6, marginBottom: 4 },
-  circle: { width: 16, height: 16, borderRadius: 8, alignItems: 'center', justifyContent: 'center' },
-  line: { height: 3, borderRadius: 1.5 },
-  divider: { height: 0.5, marginVertical: 4 },
-  dashedLine: { borderTopWidth: 1, borderStyle: 'dashed', borderColor: '#CBD5E1', marginTop: 5 },
-  previewCta: { alignItems: 'flex-end', marginTop: 4 },
-  ctaBar: { height: 7, borderRadius: 2 },
+  preview: {
+    width: '100%',
+    aspectRatio: A4_RATIO,
+    backgroundColor: '#F1F5F9',
+  },
+  previewImage: {
+    width: '100%',
+    height: '100%',
+  },
+  previewFallback: {
+    flex: 1,
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 6,
+  },
+  previewFallbackText: { fontSize: 10, fontWeight: '700', color: '#94A3B8' },
+  previewLoading: {
+    position: 'absolute',
+    top: 0, left: 0, right: 0, bottom: 0,
+    alignItems: 'center',
+    justifyContent: 'center',
+    backgroundColor: '#F1F5F9',
+  },
+  checkBadge: {
+    position: 'absolute',
+    top: 8,
+    right: 8,
+    width: 22,
+    height: 22,
+    borderRadius: 11,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
   cardFoot: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -242,8 +254,9 @@ const c = StyleSheet.create({
     borderTopColor: '#E2E8F0',
     backgroundColor: '#FFFFFF',
   },
-  cardName: { fontSize: 10, fontWeight: '500', color: '#374151', flex: 1 },
-  check: { width: 16, height: 16, borderRadius: 8, alignItems: 'center', justifyContent: 'center', marginLeft: 4 },
+  cardName: { fontSize: 11, fontWeight: '600', color: '#374151', flex: 1, marginRight: 6 },
+  tagPill: { paddingHorizontal: 7, paddingVertical: 2, borderRadius: 8 },
+  tagPillText: { fontSize: 9, fontWeight: '700' },
 })
 
 const s = StyleSheet.create({
@@ -259,12 +272,21 @@ const s = StyleSheet.create({
     gap: 10,
   },
   backBtn: { padding: 4 },
-  backArrow: { fontSize: 22, color: '#64748B' },
   navTitle: { fontSize: 14, fontWeight: '700', color: '#0F172A' },
   navSub: { fontSize: 11, color: '#64748B' },
-  chips: { backgroundColor: '#FFFFFF', borderBottomWidth: 1, borderBottomColor: '#E2E8F0' },
-  chipsContent: { flexDirection: 'row', gap: 8, paddingHorizontal: 16, paddingVertical: 10 },
-  chip: { paddingHorizontal: 14, paddingVertical: 6, borderRadius: 20, backgroundColor: '#F1F5F9', borderWidth: 1, borderColor: '#E2E8F0' },
+  chips: { height: 52, flexGrow: 0, backgroundColor: '#FFFFFF', borderBottomWidth: 1, borderBottomColor: '#E2E8F0' },
+  chipsContent: { flexDirection: 'row', alignItems: 'center', gap: 8, paddingHorizontal: 16, paddingVertical: 10 },
+  chip: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    paddingHorizontal: 14,
+    paddingVertical: 6,
+    borderRadius: 20,
+    backgroundColor: '#F1F5F9',
+    borderWidth: 1,
+    borderColor: '#E2E8F0',
+  },
   chipActive: { backgroundColor: '#EEF2FF', borderColor: '#4F46E5' },
   chipText: { fontSize: 12, fontWeight: '500', color: '#64748B' },
   chipTextActive: { color: '#4F46E5', fontWeight: '600' },

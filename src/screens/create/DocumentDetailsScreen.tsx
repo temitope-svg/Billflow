@@ -8,17 +8,22 @@ import {
   StyleSheet,
   KeyboardAvoidingView,
   Platform,
-  Alert,
   ActivityIndicator,
 } from 'react-native'
 import { SafeAreaView } from 'react-native-safe-area-context'
 import { NativeStackNavigationProp } from '@react-navigation/native-stack'
 import { RouteProp } from '@react-navigation/native'
+import { ChevronLeft, Trash2 } from 'lucide-react-native'
 import { CreateStackParams } from '../../navigation/types'
 import { useAuth } from '../../hooks/useAuth'
 import { getProfile } from '../../services/profile'
 import { getDocumentWithDetails, createDocument } from '../../services/documents'
+import { symbolFor } from '../../constants/currencies'
+import { showAlert } from '../../components/AppAlert'
 import { DocumentType, UserProfile, LineItem } from '../../types/database'
+
+const DATE_RE = /^\d{4}-\d{2}-\d{2}$/
+const isValidDate = (value: string) => DATE_RE.test(value) && !isNaN(new Date(`${value}T00:00:00`).getTime())
 
 type Props = {
   navigation: NativeStackNavigationProp<CreateStackParams, 'DocumentDetails'>
@@ -142,7 +147,6 @@ export default function DocumentDetailsScreen({ navigation, route }: Props) {
 
   // ── Calculations ───────────────────────────────────────────
 
-  const items = documentType === 'receipt' ? readonlyItems : lineItems
   const subtotal = documentType === 'receipt'
     ? readonlyItems.reduce((s, i) => s + i.total_price, 0)
     : lineItems.reduce((s, i) => {
@@ -167,10 +171,14 @@ export default function DocumentDetailsScreen({ navigation, route }: Props) {
 
   const handlePreview = async () => {
     if (!user) return
-    if (!clientName.trim()) { Alert.alert('Required', 'Client name is required'); return }
+    if (!clientName.trim()) { showAlert('Required', 'Client name is required'); return }
     if (documentType !== 'receipt' && lineItems.every(i => !i.description.trim())) {
-      Alert.alert('Required', 'Add at least one line item'); return
+      showAlert('Required', 'Add at least one line item'); return
     }
+    if (!isValidDate(issueDate)) { showAlert('Invalid date', 'Issue date must be in YYYY-MM-DD format'); return }
+    if (dueDate && !isValidDate(dueDate)) { showAlert('Invalid date', 'Due date must be in YYYY-MM-DD format'); return }
+    if (validUntil && !isValidDate(validUntil)) { showAlert('Invalid date', 'Valid until must be in YYYY-MM-DD format'); return }
+    if (documentType === 'receipt' && !isValidDate(paidDate)) { showAlert('Invalid date', 'Date paid must be in YYYY-MM-DD format'); return }
 
     setSaving(true)
 
@@ -243,16 +251,16 @@ export default function DocumentDetailsScreen({ navigation, route }: Props) {
     const { data, error } = await createDocument(payload as any)
     setSaving(false)
 
-    if (error) { Alert.alert('Error', error.message); return }
+    if (error) { showAlert('Error', error.message); return }
     navigation.navigate('DocumentPreview', { documentId: (data as any).id })
   }
 
   // ── Render helpers ─────────────────────────────────────────
 
-  const formatCurrency = (n: number) => {
-    const sym = profile?.currency === 'NGN' ? '₦' : '$'
-    return `${sym}${n.toLocaleString('en-NG', { minimumFractionDigits: 0, maximumFractionDigits: 2 })}`
-  }
+  const currencySymbol = symbolFor(profile?.currency)
+
+  const formatCurrency = (n: number) =>
+    `${currencySymbol}${n.toLocaleString('en-NG', { minimumFractionDigits: 0, maximumFractionDigits: 2 })}`
 
   const AutoBadge = ({ label }: { label: string }) => (
     <View style={s.badge}><Text style={s.badgeText}>{label}</Text></View>
@@ -288,7 +296,7 @@ export default function DocumentDetailsScreen({ navigation, route }: Props) {
       {/* Nav bar */}
       <View style={s.navBar}>
         <TouchableOpacity onPress={() => navigation.goBack()} style={{ padding: 4 }}>
-          <Text style={s.backArrow}>←</Text>
+          <ChevronLeft size={22} color="#64748B" />
         </TouchableOpacity>
         <View style={{ flex: 1 }}>
           <Text style={s.navTitle}>{title}</Text>
@@ -305,9 +313,8 @@ export default function DocumentDetailsScreen({ navigation, route }: Props) {
         >
           {/* FROM */}
           <SectionHead title="From" badge="auto-filled" />
-          <View style={[s.inp, { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }]}>
+          <View style={s.inp}>
             <Text style={s.inpText}>{profile?.business_name ?? user?.email ?? 'Your business'}</Text>
-            <Text style={{ color: '#94A3B8', fontSize: 14 }}>✎</Text>
           </View>
           {profile?.address && (
             <View style={[s.inp, { marginTop: 6 }]}>
@@ -357,19 +364,10 @@ export default function DocumentDetailsScreen({ navigation, route }: Props) {
           {documentType === 'receipt' && (
             <>
               <SectionHead title="Payment details" />
-              <View style={s.row2}>
-                <View style={{ flex: 1 }}>
-                  <Text style={s.fieldLabel}>Date paid</Text>
-                  <TextInput style={s.inpEdit} value={paidDate} onChangeText={setPaidDate} placeholder="YYYY-MM-DD" placeholderTextColor="#94A3B8" />
-                </View>
-                <View style={{ flex: 1 }}>
-                  <Text style={s.fieldLabel}>Method</Text>
-                  <View style={s.methodPicker}>
-                    <Text style={s.inpText} numberOfLines={1}>{paymentMethod}</Text>
-                    <Text style={{ color: '#94A3B8', fontSize: 12 }}>▼</Text>
-                  </View>
-                </View>
-              </View>
+              <Field label="Date paid">
+                <TextInput style={s.inpEdit} value={paidDate} onChangeText={setPaidDate} placeholder="YYYY-MM-DD" placeholderTextColor="#94A3B8" />
+              </Field>
+              <Text style={s.fieldLabel}>Method</Text>
               <View style={s.methodChips}>
                 {PAYMENT_METHODS.map(m => (
                   <TouchableOpacity
@@ -403,7 +401,7 @@ export default function DocumentDetailsScreen({ navigation, route }: Props) {
                     />
                     {lineItems.length > 1 && (
                       <TouchableOpacity onPress={() => removeItem(item._key)} style={{ paddingTop: 10 }}>
-                        <Text style={{ color: '#94A3B8', fontSize: 16 }}>🗑</Text>
+                        <Trash2 size={16} color="#94A3B8" />
                       </TouchableOpacity>
                     )}
                   </View>
@@ -413,7 +411,7 @@ export default function DocumentDetailsScreen({ navigation, route }: Props) {
                     <View style={[s.inpEdit, { flex: 1, justifyContent: 'center' }]}>
                       <Text style={[s.inpText, { color: '#4F46E5' }]}>
                         {item.quantity && item.unit_price
-                          ? `₦${((parseFloat(item.quantity) || 0) * (parseFloat(item.unit_price) || 0)).toLocaleString()}`
+                          ? `${currencySymbol}${((parseFloat(item.quantity) || 0) * (parseFloat(item.unit_price) || 0)).toLocaleString()}`
                           : '—'}
                       </Text>
                     </View>
@@ -431,9 +429,9 @@ export default function DocumentDetailsScreen({ navigation, route }: Props) {
                 <View key={li.id} style={s.readonlyItem}>
                   <View style={{ flex: 1 }}>
                     <Text style={s.readonlyDesc}>{li.description}</Text>
-                    <Text style={s.readonlySub}>{li.quantity} {li.unit ?? 'unit'}s @ ₦{li.unit_price.toLocaleString()}</Text>
+                    <Text style={s.readonlySub}>{li.quantity} {li.unit ?? 'unit'}s @ {currencySymbol}{li.unit_price.toLocaleString()}</Text>
                   </View>
-                  <Text style={s.readonlyAmount}>₦{li.total_price.toLocaleString()}</Text>
+                  <Text style={s.readonlyAmount}>{currencySymbol}{li.total_price.toLocaleString()}</Text>
                 </View>
               ))}
             </>
@@ -449,7 +447,7 @@ export default function DocumentDetailsScreen({ navigation, route }: Props) {
                   <TextInput style={s.inpEdit} placeholder="0.00" value={vatRate} onChangeText={setVatRate} keyboardType="decimal-pad" placeholderTextColor="#94A3B8" />
                 </View>
                 <View style={{ flex: 1 }}>
-                  <Text style={s.fieldLabel}>Discount (₦)</Text>
+                  <Text style={s.fieldLabel}>Discount ({currencySymbol})</Text>
                   <TextInput style={s.inpEdit} placeholder="0.00" value={discountAmount} onChangeText={setDiscountAmount} keyboardType="decimal-pad" placeholderTextColor="#94A3B8" />
                 </View>
               </View>
@@ -534,7 +532,6 @@ const s = StyleSheet.create({
     borderBottomColor: '#E2E8F0',
     gap: 10,
   },
-  backArrow: { fontSize: 22, color: '#64748B' },
   navTitle: { fontSize: 14, fontWeight: '700', color: '#0F172A' },
   navSub: { fontSize: 11, color: '#10B981', fontWeight: '500' },
   scroll: { padding: 16, paddingTop: 12 },
@@ -566,17 +563,6 @@ const s = StyleSheet.create({
   inpSubText: { fontSize: 11, color: '#64748B' },
   row2: { flexDirection: 'row', gap: 10, marginBottom: 8 },
   row3: { flexDirection: 'row', gap: 8 },
-  methodPicker: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'center',
-    backgroundColor: '#F8FAFC',
-    borderRadius: 10,
-    borderWidth: 1,
-    borderColor: '#E2E8F0',
-    paddingHorizontal: 12,
-    height: 42,
-  },
   methodChips: { flexDirection: 'row', flexWrap: 'wrap', gap: 8, marginBottom: 10 },
   methodChip: {
     paddingHorizontal: 14,

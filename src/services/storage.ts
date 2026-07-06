@@ -1,6 +1,6 @@
 import { supabase } from '../lib/supabase'
 
-type Bucket = 'logos' | 'signatures' | 'pdfs'
+type Bucket = 'logos' | 'signatures' | 'pdfs' | 'avatars'
 
 // Files are stored under {userId}/{filename} so RLS folder policy matches
 const buildPath = (userId: string, filename: string) => `${userId}/${filename}`
@@ -13,20 +13,27 @@ export const uploadFile = async (
   contentType: string,
 ) => {
   const path = buildPath(userId, filename)
-  const { data: result, error } = await supabase.storage
+  const { error } = await supabase.storage
     .from(bucket)
     .upload(path, data, { contentType, upsert: true })
   if (error) return { url: null, error }
 
   const { data: { publicUrl } } = supabase.storage.from(bucket).getPublicUrl(path)
-  return { url: publicUrl, error: null }
+  // Every re-upload overwrites the same path (upsert), so the URL never
+  // changes — without a cache-busting param, <Image> (and any HTTP cache in
+  // between) keeps serving the old bytes for that URL even after a new file
+  // is saved, or after the file is deleted and a new one written back.
+  return { url: `${publicUrl}?v=${Date.now()}`, error: null }
 }
 
 export const uploadLogo = (userId: string, data: ArrayBuffer, contentType: string) =>
   uploadFile('logos', userId, 'logo.png', data, contentType)
 
-export const uploadSignature = (userId: string, data: ArrayBuffer) =>
-  uploadFile('signatures', userId, 'signature.png', data, 'image/png')
+export const uploadAvatar = (userId: string, data: ArrayBuffer, contentType: string) =>
+  uploadFile('avatars', userId, 'avatar.jpg', data, contentType)
+
+export const uploadSignature = (userId: string, data: ArrayBuffer, contentType = 'image/png') =>
+  uploadFile('signatures', userId, 'signature.png', data, contentType)
 
 export const uploadPdf = (userId: string, documentNumber: string, data: ArrayBuffer) =>
   uploadFile('pdfs', userId, `${documentNumber}.pdf`, data, 'application/pdf')

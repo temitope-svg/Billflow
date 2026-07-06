@@ -1,4 +1,4 @@
-import React, { useState } from 'react'
+import React, { useEffect, useState } from 'react'
 import {
   View,
   Text,
@@ -6,16 +6,20 @@ import {
   TouchableOpacity,
   StyleSheet,
   ScrollView,
-  Alert,
   ActivityIndicator,
   KeyboardAvoidingView,
   Platform,
+  Image,
 } from 'react-native'
 import { SafeAreaView } from 'react-native-safe-area-context'
 import { NativeStackNavigationProp } from '@react-navigation/native-stack'
+import { launchImageLibrary } from 'react-native-image-picker'
+import { ChevronLeft, User } from 'lucide-react-native'
 import { SettingsStackParams } from '../../navigation/types'
 import { useAuth } from '../../hooks/useAuth'
 import { supabase } from '../../lib/supabase'
+import { uploadAvatar } from '../../services/storage'
+import { showAlert } from '../../components/AppAlert'
 
 type Props = {
   navigation: NativeStackNavigationProp<SettingsStackParams, 'AccountSettings'>
@@ -23,49 +27,99 @@ type Props = {
 
 export default function AccountSettingsScreen({ navigation }: Props) {
   const { user } = useAuth()
+  const [hydrated, setHydrated] = useState(false)
 
-  const [newEmail, setNewEmail] = useState(user?.email ?? '')
-  const [currentPassword, setCurrentPassword] = useState('')
+  const [fullName, setFullName] = useState('')
+  const [avatarUrl, setAvatarUrl] = useState<string | null>(null)
+  const [avatarLoadFailed, setAvatarLoadFailed] = useState(false)
+  const [uploadingAvatar, setUploadingAvatar] = useState(false)
+  const [savingName, setSavingName] = useState(false)
+
+  const [newEmail, setNewEmail] = useState('')
   const [newPassword, setNewPassword] = useState('')
   const [confirmPassword, setConfirmPassword] = useState('')
-  const [showCurrent, setShowCurrent] = useState(false)
   const [showNew, setShowNew] = useState(false)
 
   const [savingEmail, setSavingEmail] = useState(false)
   const [savingPassword, setSavingPassword] = useState(false)
+
+  // useAuth() resolves the session asynchronously, so `user` is still null on
+  // first render — hydrate the fields once it loads instead of only at mount.
+  // Guarded by `hydrated` so a later user refresh (e.g. after saving) doesn't
+  // clobber whatever the user is mid-typing in another field.
+  useEffect(() => {
+    if (!user || hydrated) return
+    setFullName(user.user_metadata?.full_name ?? '')
+    setAvatarUrl(user.user_metadata?.avatar_url ?? null)
+    setNewEmail(user.email ?? '')
+    setHydrated(true)
+  }, [user, hydrated])
+
+  const handleUploadAvatar = async () => {
+    if (!user) return
+    const result = await launchImageLibrary({ mediaType: 'photo', quality: 0.8, selectionLimit: 1 })
+    if (result.didCancel) return
+    if (result.errorCode) { showAlert('Error', result.errorMessage ?? 'Could not open photo library'); return }
+    const asset = result.assets?.[0]
+    if (!asset?.uri) return
+
+    setUploadingAvatar(true)
+    try {
+      const response = await fetch(asset.uri)
+      const data = await response.arrayBuffer()
+      const { url, error } = await uploadAvatar(user.id, data, asset.type ?? 'image/jpeg')
+      if (error) throw error
+      const { error: updateError } = await supabase.auth.updateUser({ data: { avatar_url: url } })
+      if (updateError) throw updateError
+      setAvatarUrl(url)
+      setAvatarLoadFailed(false)
+    } catch (e: any) {
+      showAlert('Error', e?.message ?? 'Failed to upload photo')
+    } finally {
+      setUploadingAvatar(false)
+    }
+  }
+
+  const handleSaveName = async () => {
+    if (!fullName.trim()) { showAlert('Required', 'Enter your name'); return }
+    setSavingName(true)
+    const { error } = await supabase.auth.updateUser({ data: { full_name: fullName.trim() } })
+    setSavingName(false)
+    if (error) { showAlert('Error', error.message); return }
+    showAlert('Saved', 'Your name has been updated')
+  }
 
   const handleChangeEmail = async () => {
     if (!newEmail.trim() || newEmail === user?.email) return
     setSavingEmail(true)
     const { error } = await supabase.auth.updateUser({ email: newEmail.trim() })
     setSavingEmail(false)
-    if (error) { Alert.alert('Error', error.message); return }
-    Alert.alert('Check your inbox', 'A confirmation link was sent to your new email address.')
+    if (error) { showAlert('Error', error.message); return }
+    showAlert('Check your inbox', 'A confirmation link was sent to your new email address.')
   }
 
   const handleChangePassword = async () => {
-    if (!newPassword) { Alert.alert('Required', 'Enter a new password'); return }
-    if (newPassword.length < 8) { Alert.alert('Too short', 'Password must be at least 8 characters'); return }
-    if (newPassword !== confirmPassword) { Alert.alert('Mismatch', 'Passwords do not match'); return }
+    if (!newPassword) { showAlert('Required', 'Enter a new password'); return }
+    if (newPassword.length < 8) { showAlert('Too short', 'Password must be at least 8 characters'); return }
+    if (newPassword !== confirmPassword) { showAlert('Mismatch', 'Passwords do not match'); return }
     setSavingPassword(true)
     const { error } = await supabase.auth.updateUser({ password: newPassword })
     setSavingPassword(false)
-    if (error) { Alert.alert('Error', error.message); return }
-    setCurrentPassword('')
+    if (error) { showAlert('Error', error.message); return }
     setNewPassword('')
     setConfirmPassword('')
-    Alert.alert('Done', 'Password updated successfully')
+    showAlert('Done', 'Password updated successfully')
   }
 
   const handleSignOut = () => {
-    Alert.alert('Sign out', 'Are you sure?', [
+    showAlert('Sign out', 'Are you sure?', [
       { text: 'Cancel', style: 'cancel' },
       { text: 'Sign out', style: 'destructive', onPress: () => supabase.auth.signOut() },
     ])
   }
 
   const handleDeleteAccount = () => {
-    Alert.alert(
+    showAlert(
       'Delete account',
       'This will permanently delete your account and all documents. This action cannot be undone.',
       [
@@ -73,7 +127,7 @@ export default function AccountSettingsScreen({ navigation }: Props) {
         {
           text: 'Delete account',
           style: 'destructive',
-          onPress: () => Alert.alert('Contact support', 'Please email support@invoicio.app to delete your account.'),
+          onPress: () => showAlert('Contact support', 'Please email support@invoicio.app to delete your account.'),
         },
       ],
     )
@@ -83,7 +137,7 @@ export default function AccountSettingsScreen({ navigation }: Props) {
     <SafeAreaView style={s.safe} edges={['top']}>
       <View style={s.navBar}>
         <TouchableOpacity onPress={() => navigation.goBack()} style={{ padding: 4 }}>
-          <Text style={s.backArrow}>←</Text>
+          <ChevronLeft size={22} color="#64748B" />
         </TouchableOpacity>
         <Text style={s.navTitle}>Account settings</Text>
         <View style={{ width: 28 }} />
@@ -91,6 +145,52 @@ export default function AccountSettingsScreen({ navigation }: Props) {
 
       <KeyboardAvoidingView style={{ flex: 1 }} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
         <ScrollView contentContainerStyle={s.scroll} keyboardShouldPersistTaps="handled" showsVerticalScrollIndicator={false}>
+
+          {/* Avatar */}
+          <View style={s.avatarSection}>
+            <TouchableOpacity style={s.avatarBox} onPress={handleUploadAvatar} disabled={uploadingAvatar} activeOpacity={0.7}>
+              {uploadingAvatar ? (
+                <ActivityIndicator color="#4F46E5" />
+              ) : avatarUrl && !avatarLoadFailed ? (
+                <Image
+                  source={{ uri: avatarUrl }}
+                  style={s.avatarImage}
+                  resizeMode="cover"
+                  onError={() => setAvatarLoadFailed(true)}
+                />
+              ) : (
+                <User size={28} color="#818CF8" />
+              )}
+            </TouchableOpacity>
+            <TouchableOpacity onPress={handleUploadAvatar} disabled={uploadingAvatar}>
+              <Text style={s.avatarBtn}>{avatarUrl ? 'Change photo' : 'Upload photo'}</Text>
+            </TouchableOpacity>
+          </View>
+
+          {/* Name */}
+          <Text style={s.sectionTitle}>PROFILE</Text>
+          <View style={s.card}>
+            <Text style={s.label}>Full name</Text>
+            <View style={s.inputRow}>
+              <TextInput
+                style={s.input}
+                value={fullName}
+                onChangeText={setFullName}
+                placeholder="Your name"
+                placeholderTextColor="#94A3B8"
+                autoCapitalize="words"
+              />
+            </View>
+            <TouchableOpacity
+              style={[s.smallBtn, (savingName || !fullName.trim()) && { opacity: 0.5 }]}
+              onPress={handleSaveName}
+              disabled={savingName || !fullName.trim()}
+            >
+              {savingName
+                ? <ActivityIndicator color="#fff" size="small" />
+                : <Text style={s.smallBtnText}>Save name</Text>}
+            </TouchableOpacity>
+          </View>
 
           {/* Email */}
           <Text style={s.sectionTitle}>EMAIL</Text>
@@ -191,9 +291,23 @@ const s = StyleSheet.create({
     borderBottomWidth: 1,
     borderBottomColor: '#E2E8F0',
   },
-  backArrow: { fontSize: 22, color: '#64748B' },
   navTitle: { fontSize: 15, fontWeight: '700', color: '#0F172A' },
   scroll: { padding: 20 },
+  avatarSection: { alignItems: 'center', paddingVertical: 12, gap: 8 },
+  avatarBox: {
+    width: 80,
+    height: 80,
+    borderRadius: 40,
+    backgroundColor: '#EEF2FF',
+    alignItems: 'center',
+    justifyContent: 'center',
+    borderWidth: 2,
+    borderColor: '#C7D2FE',
+    borderStyle: 'dashed',
+    overflow: 'hidden',
+  },
+  avatarImage: { width: '100%', height: '100%' },
+  avatarBtn: { fontSize: 13, fontWeight: '600', color: '#4F46E5' },
   sectionTitle: {
     fontSize: 10,
     fontWeight: '700',

@@ -2,6 +2,7 @@ import React, { useEffect, useState } from 'react'
 import {
   View,
   Text,
+  Image,
   ScrollView,
   TouchableOpacity,
   StyleSheet,
@@ -9,39 +10,28 @@ import {
 } from 'react-native'
 import { SafeAreaView } from 'react-native-safe-area-context'
 import { NativeStackNavigationProp } from '@react-navigation/native-stack'
+import { ChevronLeft, ImageOff } from 'lucide-react-native'
 import { SettingsStackParams } from '../../navigation/types'
 import { getTemplates } from '../../services/documents'
-import { Template, DocumentType } from '../../types/database'
+import { Template, DocumentType, StyleTag } from '../../types/database'
 
 type Props = {
   navigation: NativeStackNavigationProp<SettingsStackParams, 'TemplateManager'>
 }
 
-interface Visual {
-  bg: string
-  accent: string
-  accentFaint: string
-  labelColor: string
-  dark: boolean
-  headerBar?: boolean
-  hasCircle?: boolean
-  dashed?: boolean
+const DEFAULT_ACCENT = '#4F46E5'
+
+const STYLE_TAG_LABEL: Record<StyleTag, string> = {
+  minimal: 'Minimal',
+  bold: 'Bold',
+  classic: 'Classic',
 }
 
-const VISUALS: Record<string, Visual> = {
-  'Indigo Clean':  { bg: '#EEF2FF', accent: '#4F46E5', accentFaint: '#C7D2FE', labelColor: '#3730A3', dark: false },
-  'Minimal Grey':  { bg: '#F8FAFC', accent: '#64748B', accentFaint: '#E2E8F0', labelColor: '#0F172A', dark: false },
-  'Bold Amber':    { bg: '#FFFBEB', accent: '#F59E0B', accentFaint: '#FDE68A', labelColor: '#92400E', dark: false, headerBar: true },
-  'Fresh Teal':    { bg: '#F0FDF4', accent: '#10B981', accentFaint: '#A7F3D0', labelColor: '#065F46', dark: false },
-  'Classic Mono':  { bg: '#F8FAFC', accent: '#94A3B8', accentFaint: '#E2E8F0', labelColor: '#0F172A', dark: false },
-  'Dark Pro':      { bg: '#1E293B', accent: '#4F46E5', accentFaint: '#334155', labelColor: '#94A3B8', dark: true },
-  'Coral Bold':    { bg: '#FFF1F2', accent: '#E11D48', accentFaint: '#FECDD3', labelColor: '#9F1239', dark: false, headerBar: true },
-  'Fresh Green':   { bg: '#ECFDF5', accent: '#10B981', accentFaint: '#A7F3D0', labelColor: '#065F46', dark: false, hasCircle: true },
-  'Warm Amber':    { bg: '#FFFBEB', accent: '#F59E0B', accentFaint: '#FDE68A', labelColor: '#92400E', dark: false },
-  'Paper Slip':    { bg: '#F8FAFC', accent: '#CBD5E1', accentFaint: '#E2E8F0', labelColor: '#0F172A', dark: false, dashed: true },
+const STYLE_TAG_COLORS: Record<StyleTag, { bg: string; fg: string }> = {
+  minimal: { bg: '#EEF2FF', fg: '#3730A3' },
+  bold: { bg: '#D3F4E4', fg: '#0E6E58' },
+  classic: { bg: '#F3E9CE', fg: '#A67C3D' },
 }
-
-const fallback: Visual = { bg: '#EEF2FF', accent: '#4F46E5', accentFaint: '#C7D2FE', labelColor: '#3730A3', dark: false }
 
 const TYPE_TABS: { key: DocumentType; label: string }[] = [
   { key: 'invoice',  label: 'Invoices' },
@@ -49,10 +39,53 @@ const TYPE_TABS: { key: DocumentType; label: string }[] = [
   { key: 'receipt',  label: 'Receipts' },
 ]
 
-const TYPE_LABEL: Record<DocumentType, string> = {
-  estimate: 'ESTIMATE',
-  invoice:  'INVOICE',
-  receipt:  'RECEIPT',
+const getAccent = (template: Template): string => {
+  const config = template.layout_config as { accentColor?: string } | null
+  return config?.accentColor ?? DEFAULT_ACCENT
+}
+
+function TemplateCard({ template }: { template: Template }) {
+  const [loadState, setLoadState] = useState<'loading' | 'loaded' | 'error'>('loading')
+  const accent = getAccent(template)
+  const tag = template.style_tag ? STYLE_TAG_COLORS[template.style_tag] : null
+
+  return (
+    <View style={s.card}>
+      <View style={s.preview}>
+        {template.thumbnail_url && loadState !== 'error' ? (
+          <Image
+            source={{ uri: template.thumbnail_url }}
+            style={s.previewImage}
+            resizeMode="cover"
+            onLoadEnd={() => setLoadState('loaded')}
+            onError={() => setLoadState('error')}
+          />
+        ) : (
+          <View style={s.previewFallback}>
+            <ImageOff size={22} color="#94A3B8" />
+          </View>
+        )}
+        {loadState === 'loading' && template.thumbnail_url && (
+          <View style={s.previewLoading}>
+            <ActivityIndicator color={accent} />
+          </View>
+        )}
+        {template.is_active && (
+          <View style={[s.activeBadge, { backgroundColor: accent }]}>
+            <Text style={s.activeBadgeText}>Active</Text>
+          </View>
+        )}
+      </View>
+      <View style={s.cardFoot}>
+        <Text style={s.cardName} numberOfLines={1}>{template.name}</Text>
+        {tag && (
+          <View style={[s.tagPill, { backgroundColor: tag.bg }]}>
+            <Text style={[s.tagPillText, { color: tag.fg }]}>{STYLE_TAG_LABEL[template.style_tag!]}</Text>
+          </View>
+        )}
+      </View>
+    </View>
+  )
 }
 
 export default function TemplateManagerScreen({ navigation }: Props) {
@@ -72,7 +105,7 @@ export default function TemplateManagerScreen({ navigation }: Props) {
     <SafeAreaView style={s.safe} edges={['top']}>
       <View style={s.navBar}>
         <TouchableOpacity onPress={() => navigation.goBack()} style={{ padding: 4 }}>
-          <Text style={s.backArrow}>←</Text>
+          <ChevronLeft size={22} color="#64748B" />
         </TouchableOpacity>
         <Text style={s.navTitle}>Templates</Text>
         <View style={{ width: 28 }} />
@@ -97,7 +130,7 @@ export default function TemplateManagerScreen({ navigation }: Props) {
         <ScrollView contentContainerStyle={s.grid} showsVerticalScrollIndicator={false}>
           <View style={s.gridRow}>
             {templates.map(t => (
-              <TemplateCard key={t.id} template={t} docType={activeType} />
+              <TemplateCard key={t.id} template={t} />
             ))}
             {templates.length % 2 !== 0 && (
               <View style={[s.card, { opacity: 0 }]} />
@@ -115,55 +148,9 @@ export default function TemplateManagerScreen({ navigation }: Props) {
   )
 }
 
-function TemplateCard({ template, docType }: { template: Template; docType: DocumentType }) {
-  const v = VISUALS[template.name] ?? fallback
-  const typeLabel = TYPE_LABEL[docType]
-
-  return (
-    <View style={s.card}>
-      <View style={[s.preview, { backgroundColor: v.bg }]}>
-        {v.headerBar ? (
-          <View style={[s.headerBar, { backgroundColor: v.accent }]}>
-            <Text style={s.headerBarText}>{typeLabel}</Text>
-          </View>
-        ) : v.hasCircle ? (
-          <View style={s.circleRow}>
-            <View style={[s.circle, { backgroundColor: v.accent }]}>
-              <Text style={{ color: '#fff', fontSize: 8 }}>✓</Text>
-            </View>
-            <Text style={[s.typeTag, { color: v.labelColor }]}>{typeLabel}</Text>
-          </View>
-        ) : (
-          <View style={s.previewTop}>
-            <View style={[s.logoBox, { backgroundColor: v.accent }]} />
-            <Text style={[s.typeTag, { color: v.labelColor }]}>{typeLabel}</Text>
-          </View>
-        )}
-        <View style={[s.line, { backgroundColor: v.accentFaint, width: '80%' }]} />
-        <View style={[s.line, { backgroundColor: v.accentFaint, width: '60%' }]} />
-        <View style={[s.divider, { backgroundColor: v.accentFaint }]} />
-        <View style={[s.line, { backgroundColor: v.accentFaint }]} />
-        <View style={[s.line, { backgroundColor: v.accentFaint }]} />
-        {v.dashed && <View style={[s.dashedLine, { borderColor: v.accentFaint }]} />}
-        {!v.headerBar && (
-          <View style={s.previewCta}>
-            <View style={[s.ctaBar, { backgroundColor: v.accent, width: '50%' }]} />
-          </View>
-        )}
-      </View>
-      <View style={[s.cardFoot, v.dark && { backgroundColor: '#1E293B', borderTopColor: '#334155' }]}>
-        <Text style={[s.cardName, v.dark && { color: '#94A3B8' }]} numberOfLines={1}>
-          {template.name}
-        </Text>
-        {template.is_active && (
-          <View style={[s.activeDot, { backgroundColor: v.accent }]} />
-        )}
-      </View>
-    </View>
-  )
-}
-
 const CARD_W = '48%'
+// A4 aspect ratio (210mm × 297mm)
+const A4_RATIO = 210 / 297
 
 const s = StyleSheet.create({
   safe: { flex: 1, backgroundColor: '#F8FAFC' },
@@ -177,10 +164,10 @@ const s = StyleSheet.create({
     borderBottomWidth: 1,
     borderBottomColor: '#E2E8F0',
   },
-  backArrow: { fontSize: 22, color: '#64748B' },
   navTitle: { fontSize: 15, fontWeight: '700', color: '#0F172A' },
   tabs: {
     flexDirection: 'row',
+    alignItems: 'center',
     paddingHorizontal: 16,
     paddingVertical: 10,
     backgroundColor: '#FFFFFF',
@@ -211,19 +198,36 @@ const s = StyleSheet.create({
     overflow: 'hidden',
     backgroundColor: '#FFFFFF',
   },
-  preview: { padding: 10, minHeight: 110, gap: 3 },
-  previewTop: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 4 },
-  logoBox: { width: 18, height: 18, borderRadius: 4 },
-  typeTag: { fontSize: 7, fontWeight: '700' },
-  headerBar: { height: 14, borderRadius: 3, justifyContent: 'center', paddingHorizontal: 5, marginBottom: 5 },
-  headerBarText: { color: '#fff', fontSize: 7, fontWeight: '700' },
-  circleRow: { flexDirection: 'row', alignItems: 'center', gap: 6, marginBottom: 4 },
-  circle: { width: 16, height: 16, borderRadius: 8, alignItems: 'center', justifyContent: 'center' },
-  line: { height: 3, borderRadius: 1.5 },
-  divider: { height: 0.5, marginVertical: 4 },
-  dashedLine: { borderTopWidth: 1, borderStyle: 'dashed', borderColor: '#CBD5E1', marginTop: 5 },
-  previewCta: { alignItems: 'flex-end', marginTop: 4 },
-  ctaBar: { height: 7, borderRadius: 2 },
+  preview: {
+    width: '100%',
+    aspectRatio: A4_RATIO,
+    backgroundColor: '#F1F5F9',
+  },
+  previewImage: {
+    width: '100%',
+    height: '100%',
+  },
+  previewFallback: {
+    flex: 1,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  previewLoading: {
+    position: 'absolute',
+    top: 0, left: 0, right: 0, bottom: 0,
+    alignItems: 'center',
+    justifyContent: 'center',
+    backgroundColor: '#F1F5F9',
+  },
+  activeBadge: {
+    position: 'absolute',
+    top: 8,
+    right: 8,
+    paddingHorizontal: 8,
+    paddingVertical: 3,
+    borderRadius: 10,
+  },
+  activeBadgeText: { fontSize: 9, fontWeight: '700', color: '#FFFFFF' },
   cardFoot: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -233,6 +237,7 @@ const s = StyleSheet.create({
     borderTopColor: '#E2E8F0',
     backgroundColor: '#FFFFFF',
   },
-  cardName: { fontSize: 10, fontWeight: '500', color: '#374151', flex: 1 },
-  activeDot: { width: 7, height: 7, borderRadius: 4 },
+  cardName: { fontSize: 11, fontWeight: '600', color: '#374151', flex: 1, marginRight: 6 },
+  tagPill: { paddingHorizontal: 7, paddingVertical: 2, borderRadius: 8 },
+  tagPillText: { fontSize: 9, fontWeight: '700' },
 })

@@ -6,21 +6,22 @@ import {
   TouchableOpacity,
   StyleSheet,
   ScrollView,
-  Alert,
   ActivityIndicator,
 } from 'react-native'
 import { SafeAreaView } from 'react-native-safe-area-context'
 import { NativeStackNavigationProp } from '@react-navigation/native-stack'
+import { ChevronLeft } from 'lucide-react-native'
 import { SettingsStackParams } from '../../navigation/types'
 import { useAuth } from '../../hooks/useAuth'
 import { getProfile, updateProfile } from '../../services/profile'
+import { showAlert } from '../../components/AppAlert'
+import { CURRENCIES, CURRENCY_SYMBOLS } from '../../constants/currencies'
 import { UserProfile } from '../../types/database'
 
 type Props = {
   navigation: NativeStackNavigationProp<SettingsStackParams, 'Preferences'>
 }
 
-const CURRENCIES = ['NGN', 'USD', 'GBP', 'EUR']
 const DATE_FORMATS = ['DD/MM/YYYY', 'MM/DD/YYYY', 'YYYY-MM-DD', 'DD MMM YYYY']
 
 export default function PreferencesScreen({ navigation }: Props) {
@@ -48,7 +49,7 @@ export default function PreferencesScreen({ navigation }: Props) {
   const handleSave = async () => {
     if (!user) return
     const vat = defaultVat ? parseFloat(defaultVat) : null
-    if (defaultVat && isNaN(vat!)) { Alert.alert('Invalid', 'VAT rate must be a number'); return }
+    if (defaultVat && isNaN(vat!)) { showAlert('Invalid', 'VAT rate must be a number'); return }
     setSaving(true)
     const { error } = await updateProfile(user.id, {
       currency,
@@ -56,8 +57,8 @@ export default function PreferencesScreen({ navigation }: Props) {
       default_vat_rate: vat,
     } as any)
     setSaving(false)
-    if (error) { Alert.alert('Error', error.message); return }
-    Alert.alert('Saved', 'Preferences updated', [
+    if (error) { showAlert('Error', error.message); return }
+    showAlert('Saved', 'Preferences updated', [
       { text: 'OK', onPress: () => navigation.goBack() },
     ])
   }
@@ -89,9 +90,7 @@ export default function PreferencesScreen({ navigation }: Props) {
             </TouchableOpacity>
           ))}
         </View>
-        {currency === 'NGN' && (
-          <Text style={s.note}>Amounts will display as ₦</Text>
-        )}
+        <Text style={s.note}>Amounts will display as {CURRENCY_SYMBOLS[currency]}</Text>
 
         <SectionTitle title="DATE FORMAT" />
         <View style={s.optionList}>
@@ -148,7 +147,7 @@ function NavBar({ title, onBack }: { title: string; onBack: () => void }) {
   return (
     <View style={s.navBar}>
       <TouchableOpacity onPress={onBack} style={{ padding: 4 }}>
-        <Text style={s.backArrow}>←</Text>
+        <ChevronLeft size={22} color="#64748B" />
       </TouchableOpacity>
       <Text style={s.navTitle}>{title}</Text>
       <View style={{ width: 28 }} />
@@ -172,7 +171,6 @@ const s = StyleSheet.create({
     borderBottomWidth: 1,
     borderBottomColor: '#E2E8F0',
   },
-  backArrow: { fontSize: 22, color: '#64748B' },
   navTitle: { fontSize: 15, fontWeight: '700', color: '#0F172A' },
   scroll: { padding: 20 },
   sectionTitle: {

@@ -5,15 +5,26 @@ import {
   TouchableOpacity,
   StyleSheet,
   ScrollView,
-  Alert,
   ActivityIndicator,
+  Image,
 } from 'react-native'
 import { SafeAreaView } from 'react-native-safe-area-context'
 import { NativeStackNavigationProp } from '@react-navigation/native-stack'
+import {
+  Building2,
+  PenLine,
+  Palette,
+  SlidersHorizontal,
+  User,
+  LogOut,
+  ChevronRight,
+  LucideIcon,
+} from 'lucide-react-native'
 import { SettingsStackParams } from '../../navigation/types'
 import { useAuth } from '../../hooks/useAuth'
 import { getProfile } from '../../services/profile'
 import { supabase } from '../../lib/supabase'
+import { showAlert } from '../../components/AppAlert'
 import { UserProfile } from '../../types/database'
 
 type Props = {
@@ -21,7 +32,7 @@ type Props = {
 }
 
 interface NavRow {
-  icon: string
+  icon: LucideIcon
   label: string
   sub?: string
   screen?: keyof SettingsStackParams
@@ -40,6 +51,7 @@ export default function SettingsHomeScreen({ navigation }: Props) {
   const { user } = useAuth()
   const [profile, setProfile] = useState<UserProfile | null>(null)
   const [loading, setLoading] = useState(true)
+  const [avatarLoadFailed, setAvatarLoadFailed] = useState(false)
 
   useEffect(() => {
     if (!user) return
@@ -49,16 +61,17 @@ export default function SettingsHomeScreen({ navigation }: Props) {
     })
   }, [user])
 
-  const displayName = profile?.business_name
-    || user?.user_metadata?.full_name
+  const displayName = user?.user_metadata?.full_name
+    || profile?.business_name
     || user?.email?.split('@')[0]
     || 'User'
   const email = user?.email ?? ''
+  const avatarUrl = user?.user_metadata?.avatar_url ?? null
   const initial = displayName.charAt(0).toUpperCase()
   const avatarColor = colorFor(displayName)
 
   const handleSignOut = () => {
-    Alert.alert('Sign out', 'Are you sure you want to sign out?', [
+    showAlert('Sign out', 'Are you sure you want to sign out?', [
       { text: 'Cancel', style: 'cancel' },
       {
         text: 'Sign out',
@@ -72,22 +85,22 @@ export default function SettingsHomeScreen({ navigation }: Props) {
     {
       title: 'BUSINESS',
       rows: [
-        { icon: '🏢', label: 'Business profile', sub: 'Name, address, logo', screen: 'BusinessProfile' },
-        { icon: '✍', label: 'Signature', sub: 'Set up your signature', screen: 'SignatureSetup' },
-        { icon: '🎨', label: 'Templates', sub: 'Browse invoice designs', screen: 'TemplateManager' },
+        { icon: Building2, label: 'Business profile', sub: 'Name, address, logo', screen: 'BusinessProfile' },
+        { icon: PenLine, label: 'Signature', sub: 'Set up your signature', screen: 'SignatureSetup' },
+        { icon: Palette, label: 'Templates', sub: 'Browse invoice designs', screen: 'TemplateManager' },
       ],
     },
     {
       title: 'APP',
       rows: [
-        { icon: '⚙', label: 'Preferences', sub: 'Currency, VAT, date format', screen: 'Preferences' },
+        { icon: SlidersHorizontal, label: 'Preferences', sub: 'Currency, VAT, date format', screen: 'Preferences' },
       ],
     },
     {
       title: 'ACCOUNT',
       rows: [
-        { icon: '👤', label: 'Account settings', sub: 'Email, password', screen: 'AccountSettings' },
-        { icon: '↩', label: 'Sign out', onPress: handleSignOut, danger: true },
+        { icon: User, label: 'Account settings', sub: 'Email, password', screen: 'AccountSettings' },
+        { icon: LogOut, label: 'Sign out', onPress: handleSignOut, danger: true },
       ],
     },
   ]
@@ -106,16 +119,25 @@ export default function SettingsHomeScreen({ navigation }: Props) {
           <TouchableOpacity
             style={s.profileCard}
             activeOpacity={0.8}
-            onPress={() => navigation.navigate('BusinessProfile')}
+            onPress={() => navigation.navigate('AccountSettings')}
           >
-            <View style={[s.avatar, { backgroundColor: avatarColor }]}>
-              <Text style={s.avatarText}>{initial}</Text>
-            </View>
+            {avatarUrl && !avatarLoadFailed ? (
+              <Image
+                source={{ uri: avatarUrl }}
+                style={s.avatar}
+                resizeMode="cover"
+                onError={() => setAvatarLoadFailed(true)}
+              />
+            ) : (
+              <View style={[s.avatar, { backgroundColor: avatarColor }]}>
+                <Text style={s.avatarText}>{initial}</Text>
+              </View>
+            )}
             <View style={{ flex: 1 }}>
               <Text style={s.profileName}>{displayName}</Text>
               <Text style={s.profileEmail}>{email}</Text>
             </View>
-            <Text style={s.chevron}>›</Text>
+            <ChevronRight size={18} color="#CBD5E1" />
           </TouchableOpacity>
         )}
 
@@ -133,13 +155,13 @@ export default function SettingsHomeScreen({ navigation }: Props) {
                     onPress={row.onPress ?? (() => row.screen && navigation.navigate(row.screen))}
                   >
                     <View style={[s.rowIcon, row.danger && { backgroundColor: '#FEE2E2' }]}>
-                      <Text style={{ fontSize: 15 }}>{row.icon}</Text>
+                      <row.icon size={18} color={row.danger ? '#DC2626' : '#475569'} />
                     </View>
                     <View style={{ flex: 1 }}>
                       <Text style={[s.rowLabel, row.danger && { color: '#DC2626' }]}>{row.label}</Text>
                       {row.sub && <Text style={s.rowSub}>{row.sub}</Text>}
                     </View>
-                    {!row.danger && <Text style={s.chevron}>›</Text>}
+                    {!row.danger && <ChevronRight size={18} color="#CBD5E1" />}
                   </TouchableOpacity>
                 </View>
               ))}
@@ -222,6 +244,5 @@ const s = StyleSheet.create({
   },
   rowLabel: { fontSize: 14, fontWeight: '500', color: '#0F172A', marginBottom: 1 },
   rowSub: { fontSize: 11, color: '#94A3B8' },
-  chevron: { fontSize: 18, color: '#CBD5E1' },
   version: { textAlign: 'center', fontSize: 11, color: '#CBD5E1', marginTop: 20 },
 })

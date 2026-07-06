@@ -1,7 +1,7 @@
 import React, { useState } from 'react'
 import { View, TouchableOpacity, StyleSheet, Text, Modal, Pressable } from 'react-native'
 import { createBottomTabNavigator, BottomTabBarProps } from '@react-navigation/bottom-tabs'
-import { Home, FileText, Users, Settings } from 'lucide-react-native'
+import { Home, FileText, Users, Settings, ClipboardList, Receipt, ChevronRight, LucideIcon } from 'lucide-react-native'
 import { MainTabParams } from './types'
 import { DocumentType } from '../types/database'
 import HomeStack from './stacks/HomeStack'
@@ -13,10 +13,22 @@ const Tab = createBottomTabNavigator<MainTabParams>()
 
 type CreateTarget = { screen: string; params: { documentType: DocumentType } }
 
-const DOC_TYPES: { type: DocumentType; label: string; desc: string; accent: string; iconBg: string; symbol: string }[] = [
-  { type: 'estimate', label: 'Estimate', desc: 'Quote a job before it starts', accent: '#0F172A', iconBg: '#EEF2FF', symbol: '📋' },
-  { type: 'invoice', label: 'Invoice', desc: 'Bill a client for your work', accent: '#3730A3', iconBg: '#C7D2FE', symbol: '🧾' },
-  { type: 'receipt', label: 'Receipt', desc: 'Confirm a payment was received', accent: '#0F172A', iconBg: '#FFFBEB', symbol: '✅' },
+interface DocTypeOption {
+  type: DocumentType
+  label: string
+  desc: string
+  accent: string
+  iconBg: string
+  icon: LucideIcon
+  // Invoice is the most-used document type, so it stays visually emphasized
+  // as the default pick in this sheet — not tied to any actual selection.
+  recommended?: boolean
+}
+
+const DOC_TYPES: DocTypeOption[] = [
+  { type: 'estimate', label: 'Estimate', desc: 'Quote a job before it starts', accent: '#0F172A', iconBg: '#EEF2FF', icon: ClipboardList },
+  { type: 'invoice', label: 'Invoice', desc: 'Bill a client for your work', accent: '#3730A3', iconBg: '#C7D2FE', icon: FileText, recommended: true },
+  { type: 'receipt', label: 'Receipt', desc: 'Confirm a payment was received', accent: '#0F172A', iconBg: '#FFFBEB', icon: Receipt },
 ]
 
 function TabIcon({ name, color }: { name: string; color: string }) {
@@ -48,26 +60,23 @@ function TabBar({ state, descriptors, navigation }: BottomTabBarProps) {
             <View style={sheet.handle} />
             <Text style={sheet.sheetTitle}>Create new document</Text>
             <Text style={sheet.sheetSub}>Choose a document type to get started</Text>
-            {DOC_TYPES.map((dt, i) => {
-              const isInvoice = dt.type === 'invoice'
-              return (
-                <TouchableOpacity
-                  key={dt.type}
-                  style={[sheet.row, isInvoice && sheet.rowSelected, i < DOC_TYPES.length - 1 && { marginBottom: 10 }]}
-                  onPress={() => handleTypeSelect(dt.type)}
-                  activeOpacity={0.75}
-                >
-                  <View style={[sheet.iconBox, { backgroundColor: dt.iconBg }]}>
-                    <Text style={{ fontSize: 18 }}>{dt.symbol}</Text>
-                  </View>
-                  <View style={{ flex: 1 }}>
-                    <Text style={[sheet.rowLabel, isInvoice && { color: dt.accent }]}>{dt.label}</Text>
-                    <Text style={[sheet.rowDesc, isInvoice && { color: '#4F46E5' }]}>{dt.desc}</Text>
-                  </View>
-                  <Text style={[sheet.chevron, isInvoice && { color: '#4F46E5' }]}>›</Text>
-                </TouchableOpacity>
-              )
-            })}
+            {DOC_TYPES.map((dt, i) => (
+              <TouchableOpacity
+                key={dt.type}
+                style={[sheet.row, dt.recommended && sheet.rowSelected, i < DOC_TYPES.length - 1 && { marginBottom: 10 }]}
+                onPress={() => handleTypeSelect(dt.type)}
+                activeOpacity={0.75}
+              >
+                <View style={[sheet.iconBox, { backgroundColor: dt.iconBg }]}>
+                  <dt.icon size={18} color={dt.recommended ? '#4F46E5' : '#334155'} />
+                </View>
+                <View style={{ flex: 1 }}>
+                  <Text style={[sheet.rowLabel, dt.recommended && { color: dt.accent }]}>{dt.label}</Text>
+                  <Text style={[sheet.rowDesc, dt.recommended && { color: '#4F46E5' }]}>{dt.desc}</Text>
+                </View>
+                <ChevronRight size={20} color={dt.recommended ? '#4F46E5' : '#94A3B8'} />
+              </TouchableOpacity>
+            ))}
             <Text style={sheet.dismiss}>Tap outside to dismiss</Text>
           </Pressable>
         </Pressable>
@@ -168,7 +177,6 @@ const sheet = StyleSheet.create({
   },
   rowLabel: { fontSize: 13, fontWeight: '600', color: '#0F172A', marginBottom: 1 },
   rowDesc: { fontSize: 11, color: '#64748B' },
-  chevron: { fontSize: 20, color: '#94A3B8', marginRight: -2 },
   dismiss: { fontSize: 11, color: '#94A3B8', textAlign: 'center', marginTop: 14 },
 })
 
