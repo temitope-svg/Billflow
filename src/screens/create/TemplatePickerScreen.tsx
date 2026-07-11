@@ -7,15 +7,19 @@ import {
   TouchableOpacity,
   StyleSheet,
   ActivityIndicator,
-  Alert,
 } from 'react-native'
 import { SafeAreaView } from 'react-native-safe-area-context'
 import { NativeStackNavigationProp } from '@react-navigation/native-stack'
 import { RouteProp } from '@react-navigation/native'
 import { ChevronLeft, Check, LayoutGrid, Circle, Zap, BookOpen, ImageOff } from 'lucide-react-native'
 import { CreateStackParams } from '../../navigation/types'
-import { getTemplates } from '../../services/documents'
+import { getTemplates, updateDocument } from '../../services/documents'
+import { getProfile } from '../../services/profile'
+import { useAuth } from '../../hooks/useAuth'
+import { showAlert } from '../../components/AppAlert'
 import { Template, DocumentType, StyleTag } from '../../types/database'
+import { getDefaultTemplateId } from '../../utils/defaultTemplate'
+import Loader from '../../components/Loader'
 
 type Props = {
   navigation: NativeStackNavigationProp<CreateStackParams, 'TemplatePicker'>
@@ -111,33 +115,59 @@ function TemplateCard({ template, selected, docType, onPress }: {
 }
 
 export default function TemplatePickerScreen({ navigation, route }: Props) {
-  const { documentType, parentId } = route.params
+  const { documentType, parentId, documentId, currentTemplateId, clientId } = route.params
+  const { user } = useAuth()
   const [templates, setTemplates] = useState<Template[]>([])
   const [selected, setSelected] = useState<string | null>(null)
   const [filter, setFilter] = useState<'All' | StyleTag>('All')
   const [loading, setLoading] = useState(true)
+  const [saving, setSaving] = useState(false)
 
   useEffect(() => {
-    getTemplates(documentType).then(({ data }) => {
-      const tpls = (data as any[] | null) as Template[] | null
-      if (tpls && tpls.length > 0) {
+    const load = async () => {
+      const [{ data: tplData }, profileRes] = await Promise.all([
+        getTemplates(documentType),
+        user ? getProfile(user.id) : Promise.resolve({ data: null }),
+      ])
+      const tpls = (tplData as Template[] | null) ?? []
+      if (tpls.length > 0) {
         setTemplates(tpls)
-        setSelected(tpls[0].id)
+        const defaultId = getDefaultTemplateId(
+          profileRes.data as any,
+          documentType,
+        )
+        const preferred = currentTemplateId ?? defaultId
+        const match = preferred && tpls.find(t => t.id === preferred)
+        setSelected(match ? match.id : tpls[0].id)
       }
       setLoading(false)
-    })
-  }, [documentType])
+    }
+    load()
+  }, [documentType, currentTemplateId, user])
 
   const displayed = filter === 'All'
     ? templates
     : templates.filter(t => t.style_tag === filter)
 
-  const handleUse = () => {
-    if (!selected) { Alert.alert('Select a template first'); return }
+  const handleUse = async () => {
+    if (!selected) { showAlert('Select a template first'); return }
+
+    // Re-picking a template for a document that already exists (e.g. from
+    // the Preview screen) — just persist the change and go back to it.
+    if (documentId) {
+      setSaving(true)
+      const { error } = await updateDocument(documentId, { template_id: selected })
+      setSaving(false)
+      if (error) { showAlert('Error', error.message); return }
+      navigation.goBack()
+      return
+    }
+
     navigation.navigate('DocumentDetails', {
       templateId: selected,
       documentType,
       parentId,
+      clientId,
     })
   }
 
@@ -170,7 +200,7 @@ export default function TemplatePickerScreen({ navigation, route }: Props) {
       </ScrollView>
 
       {loading ? (
-        <ActivityIndicator color="#4F46E5" style={{ flex: 1 }} />
+        <Loader style={{ flex: 1 }} />
       ) : (
         <ScrollView contentContainerStyle={s.grid} showsVerticalScrollIndicator={false}>
           <View style={s.gridRow}>
@@ -191,8 +221,10 @@ export default function TemplatePickerScreen({ navigation, route }: Props) {
 
       {/* CTA */}
       <View style={s.cta}>
-        <TouchableOpacity style={s.ctaBtn} onPress={handleUse}>
-          <Text style={s.ctaBtnText}>Use this template</Text>
+        <TouchableOpacity style={[s.ctaBtn, saving && { opacity: 0.6 }]} onPress={handleUse} disabled={saving}>
+          {saving
+            ? <ActivityIndicator color="#fff" />
+            : <Text style={s.ctaBtnText}>Use this template</Text>}
         </TouchableOpacity>
       </View>
     </SafeAreaView>

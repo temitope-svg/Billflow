@@ -2,8 +2,10 @@ import React, { useState } from 'react'
 import { View, Text, TouchableOpacity, StyleSheet, KeyboardAvoidingView, Platform, Alert } from 'react-native'
 import { SafeAreaView } from 'react-native-safe-area-context'
 import { NativeStackNavigationProp } from '@react-navigation/native-stack'
+import { ChevronLeft, Mail, Lock } from 'lucide-react-native'
 import { AuthStackParams } from '../../navigation/types'
 import { supabase } from '../../lib/supabase'
+import { AUTH_REDIRECT_URL } from '../../constants/deepLinking'
 import AuthInput from '../../components/auth/AuthInput'
 
 type Props = {
@@ -21,7 +23,9 @@ export default function ForgotPasswordScreen({ navigation }: Props) {
     if (!/\S+@\S+\.\S+/.test(email)) { setEmailError('Enter a valid email'); return }
     setEmailError('')
     setLoading(true)
-    const { error } = await supabase.auth.resetPasswordForEmail(email.trim())
+    const { error } = await supabase.auth.resetPasswordForEmail(email.trim(), {
+      redirectTo: AUTH_REDIRECT_URL,
+    })
     setLoading(false)
     if (error) {
       Alert.alert('Error', error.message)
@@ -35,7 +39,7 @@ export default function ForgotPasswordScreen({ navigation }: Props) {
       <SafeAreaView style={styles.safe}>
         <View style={styles.sentContainer}>
           <View style={styles.mailIcon}>
-            <Text style={styles.mailEmoji}>✉</Text>
+            <Mail size={30} color="#4F46E5" />
           </View>
           <Text style={styles.sentTitle}>Check your email</Text>
           <Text style={styles.sentDesc}>
@@ -60,14 +64,14 @@ export default function ForgotPasswordScreen({ navigation }: Props) {
       <KeyboardAvoidingView behavior={Platform.OS === 'ios' ? 'padding' : undefined} style={{ flex: 1 }}>
         <View style={styles.backRow}>
           <TouchableOpacity onPress={() => navigation.goBack()} style={styles.backBtn}>
-            <Text style={styles.backArrow}>←</Text>
+            <ChevronLeft size={18} color="#4F46E5" />
             <Text style={styles.backText}>Back</Text>
           </TouchableOpacity>
         </View>
 
         <View style={styles.content}>
           <View style={styles.lockIcon}>
-            <Text style={styles.lockEmoji}>🔒</Text>
+            <Lock size={26} color="#4F46E5" />
           </View>
           <Text style={styles.title}>Reset password</Text>
           <Text style={styles.desc}>
@@ -108,7 +112,6 @@ const styles = StyleSheet.create({
   safe: { flex: 1, backgroundColor: '#FFFFFF' },
   backRow: { paddingHorizontal: 20, paddingTop: 8 },
   backBtn: { flexDirection: 'row', alignItems: 'center', gap: 6, alignSelf: 'flex-start' },
-  backArrow: { fontSize: 18, color: '#4F46E5' },
   backText: { fontSize: 14, color: '#4F46E5', fontWeight: '500' },
   content: {
     flex: 1,
@@ -126,7 +129,6 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     marginBottom: 8,
   },
-  lockEmoji: { fontSize: 26 },
   title: { fontSize: 20, fontWeight: '700', color: '#0F172A', letterSpacing: -0.3 },
   desc: { fontSize: 14, color: '#64748B', textAlign: 'center', lineHeight: 22 },
   primary: {
@@ -160,7 +162,6 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     marginBottom: 4,
   },
-  mailEmoji: { fontSize: 32 },
   sentTitle: { fontSize: 20, fontWeight: '700', color: '#0F172A', letterSpacing: -0.3 },
   sentDesc: { fontSize: 14, color: '#64748B', textAlign: 'center', lineHeight: 22 },
   emailHighlight: { color: '#4F46E5', fontWeight: '600' },

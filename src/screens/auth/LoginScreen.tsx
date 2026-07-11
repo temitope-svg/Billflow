@@ -8,7 +8,6 @@ import {
   KeyboardAvoidingView,
   Platform,
   Alert,
-  Image,
 } from 'react-native'
 import { SafeAreaView } from 'react-native-safe-area-context'
 import { NativeStackNavigationProp } from '@react-navigation/native-stack'
@@ -16,6 +15,8 @@ import { AuthStackParams } from '../../navigation/types'
 import { supabase } from '../../lib/supabase'
 import BillflowLogo from '../../components/auth/BillflowLogo'
 import AuthInput from '../../components/auth/AuthInput'
+import GoogleSignInButton from '../../components/auth/GoogleSignInButton'
+import { useGoogleSignIn } from '../../hooks/useGoogleSignIn'
 
 type Props = {
   navigation: NativeStackNavigationProp<AuthStackParams, 'Login'>
@@ -26,6 +27,7 @@ export default function LoginScreen({ navigation }: Props) {
   const [password, setPassword] = useState('')
   const [loading, setLoading] = useState(false)
   const [errors, setErrors] = useState<{ email?: string; password?: string }>({})
+  const { signIn: signInWithGoogle, loading: googleLoading } = useGoogleSignIn()
 
   const validate = () => {
     const e: typeof errors = {}
@@ -81,9 +83,9 @@ export default function LoginScreen({ navigation }: Props) {
           </TouchableOpacity>
 
           <TouchableOpacity
-            style={[styles.primary, loading && styles.primaryDisabled]}
+            style={[styles.primary, (loading || googleLoading) && styles.primaryDisabled]}
             onPress={handleLogin}
-            disabled={loading}
+            disabled={loading || googleLoading}
           >
             <Text style={styles.primaryText}>{loading ? 'Logging in…' : 'Log in'}</Text>
           </TouchableOpacity>
@@ -94,10 +96,11 @@ export default function LoginScreen({ navigation }: Props) {
             <View style={styles.dividerLine} />
           </View>
 
-          <TouchableOpacity style={styles.outline}>
-            <GoogleG />
-            <Text style={styles.outlineText}>Continue with Google</Text>
-          </TouchableOpacity>
+          <GoogleSignInButton
+            onPress={signInWithGoogle}
+            loading={googleLoading}
+            disabled={loading}
+          />
 
           <TouchableOpacity onPress={() => navigation.navigate('Register')}>
             <Text style={styles.registerLink}>
@@ -108,10 +111,6 @@ export default function LoginScreen({ navigation }: Props) {
       </KeyboardAvoidingView>
     </SafeAreaView>
   )
-}
-
-function GoogleG() {
-  return <Image source={require('../../assets/Google.png')} style={{ width: 18, height: 18, marginRight: 8 }} resizeMode="contain" />
 }
 
 const styles = StyleSheet.create({
@@ -134,17 +133,6 @@ const styles = StyleSheet.create({
   divider: { flexDirection: 'row', alignItems: 'center', gap: 12, marginVertical: 16 },
   dividerLine: { flex: 1, height: 1, backgroundColor: '#E2E8F0' },
   dividerText: { fontSize: 13, color: '#94A3B8' },
-  outline: {
-    borderWidth: 1.5,
-    borderColor: '#E2E8F0',
-    borderRadius: 12,
-    height: 50,
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
-    marginBottom: 16,
-  },
-  outlineText: { fontSize: 15, fontWeight: '500', color: '#0F172A' },
   link: { color: '#4F46E5', fontWeight: '600' },
   registerLink: { fontSize: 13, color: '#64748B', textAlign: 'center', paddingBottom: 8 },
 })

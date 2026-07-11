@@ -18,7 +18,8 @@ import { ChevronLeft, User } from 'lucide-react-native'
 import { SettingsStackParams } from '../../navigation/types'
 import { useAuth } from '../../hooks/useAuth'
 import { supabase } from '../../lib/supabase'
-import { uploadAvatar } from '../../services/storage'
+import { uploadAvatar, deleteFile } from '../../services/storage'
+import { deleteAccount, signOut } from '../../services/auth'
 import { showAlert } from '../../components/AppAlert'
 
 type Props = {
@@ -54,6 +55,31 @@ export default function AccountSettingsScreen({ navigation }: Props) {
     setNewEmail(user.email ?? '')
     setHydrated(true)
   }, [user, hydrated])
+
+  const handleRemoveAvatar = () => {
+    if (!user || !avatarUrl) return
+    showAlert('Remove photo', 'Remove your profile photo?', [
+      { text: 'Cancel', style: 'cancel' },
+      {
+        text: 'Remove',
+        style: 'destructive',
+        onPress: async () => {
+          setUploadingAvatar(true)
+          try {
+            await deleteFile('avatars', user.id, 'avatar.jpg')
+            const { error } = await supabase.auth.updateUser({ data: { avatar_url: null } })
+            if (error) throw error
+            setAvatarUrl(null)
+            setAvatarLoadFailed(false)
+          } catch (e: any) {
+            showAlert('Error', e?.message ?? 'Could not remove photo')
+          } finally {
+            setUploadingAvatar(false)
+          }
+        },
+      },
+    ])
+  }
 
   const handleUploadAvatar = async () => {
     if (!user) return
@@ -121,13 +147,20 @@ export default function AccountSettingsScreen({ navigation }: Props) {
   const handleDeleteAccount = () => {
     showAlert(
       'Delete account',
-      'This will permanently delete your account and all documents. This action cannot be undone.',
+      'This will permanently delete your account and all documents. This cannot be undone.',
       [
         { text: 'Cancel', style: 'cancel' },
         {
           text: 'Delete account',
           style: 'destructive',
-          onPress: () => showAlert('Contact support', 'Please email support@invoicio.app to delete your account.'),
+          onPress: async () => {
+            const { error } = await deleteAccount()
+            if (error) {
+              showAlert('Could not delete account', error.message)
+              return
+            }
+            await signOut()
+          },
         },
       ],
     )
@@ -165,6 +198,11 @@ export default function AccountSettingsScreen({ navigation }: Props) {
             <TouchableOpacity onPress={handleUploadAvatar} disabled={uploadingAvatar}>
               <Text style={s.avatarBtn}>{avatarUrl ? 'Change photo' : 'Upload photo'}</Text>
             </TouchableOpacity>
+            {avatarUrl && (
+              <TouchableOpacity onPress={handleRemoveAvatar} disabled={uploadingAvatar}>
+                <Text style={s.avatarRemove}>Remove photo</Text>
+              </TouchableOpacity>
+            )}
           </View>
 
           {/* Name */}
@@ -308,6 +346,7 @@ const s = StyleSheet.create({
   },
   avatarImage: { width: '100%', height: '100%' },
   avatarBtn: { fontSize: 13, fontWeight: '600', color: '#4F46E5' },
+  avatarRemove: { fontSize: 13, fontWeight: '500', color: '#DC2626', marginTop: 6 },
   sectionTitle: {
     fontSize: 10,
     fontWeight: '700',

@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useState } from 'react'
+import React, { useCallback, useEffect, useRef, useState } from 'react'
 import {
   View,
   Text,
@@ -6,15 +6,25 @@ import {
   TouchableOpacity,
   StyleSheet,
   FlatList,
-  ActivityIndicator,
   RefreshControl,
   ListRenderItem,
 } from 'react-native'
 import { SafeAreaView } from 'react-native-safe-area-context'
-import { supabase } from '../../lib/supabase'
+import { NativeStackNavigationProp } from '@react-navigation/native-stack'
+import { Search, X, Users, Plus } from 'lucide-react-native'
 import { useAuth } from '../../hooks/useAuth'
+import { getClients } from '../../services/clients'
+import { ClientsStackParams } from '../../navigation/types'
+import Loader from '../../components/Loader'
+
+const PAGE_SIZE = 10
+
+type Props = {
+  navigation: NativeStackNavigationProp<ClientsStackParams, 'ClientsList'>
+}
 
 interface Client {
+  id: string
   name: string
   email: string | null
   docCount: number
@@ -58,70 +68,66 @@ const docTypeLabel = (types: string[]) => {
   return counts.join(', ')
 }
 
-export default function ClientsListScreen() {
+export default function ClientsListScreen({ navigation }: Props) {
   const { user } = useAuth()
   const [clients, setClients] = useState<Client[]>([])
   const [search, setSearch] = useState('')
   const [loading, setLoading] = useState(true)
+  const [loadingMore, setLoadingMore] = useState(false)
   const [refreshing, setRefreshing] = useState(false)
+  const [hasMore, setHasMore] = useState(true)
+  const pageRef = useRef(0)
 
-  const load = useCallback(async () => {
+  const loadPage = useCallback(async (pageIndex: number, replace: boolean, searchTerm: string) => {
     if (!user) return
-    const { data } = await supabase
-      .from('document_recipient')
-      .select('name, email, document_id, documents!inner(user_id, document_type)')
-      .eq('documents.user_id', user.id)
-      .order('name')
-
+    const from = pageIndex * PAGE_SIZE
+    const to = from + PAGE_SIZE - 1
+    const { data } = await getClients(user.id, { range: { from, to }, search: searchTerm.trim() || undefined })
     if (!data) return
 
-    // Group by name
-    const map = new Map<string, { email: string | null; types: string[] }>()
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    for (const row of data as any[]) {
-      const key = row.name.trim()
-      const existing = map.get(key)
-      const docType = row.documents?.document_type ?? 'invoice'
-      if (existing) {
-        existing.types.push(docType)
-      } else {
-        map.set(key, { email: row.email, types: [docType] })
-      }
-    }
-
-    const result: Client[] = []
-    map.forEach((val, name) => {
-      result.push({
-        name,
-        email: val.email,
-        docCount: val.types.length,
-        docTypes: val.types,
-        colorIndex: colorFor(name),
-      })
-    })
-
-    setClients(result)
+    const rows = data.map(c => ({
+      id: c.id,
+      name: c.name,
+      email: c.email,
+      docCount: c.docCount,
+      docTypes: c.docTypes,
+      colorIndex: colorFor(c.name),
+    }))
+    setClients(prev => (replace ? rows : [...prev, ...rows]))
+    setHasMore(rows.length === PAGE_SIZE)
+    pageRef.current = pageIndex
   }, [user])
 
+  // Debounced: reset to page 0 whenever the search term changes.
   useEffect(() => {
     setLoading(true)
-    load().finally(() => setLoading(false))
-  }, [load])
+    const timeout = setTimeout(() => {
+      loadPage(0, true, search).finally(() => setLoading(false))
+    }, search ? 300 : 0)
+    return () => clearTimeout(timeout)
+  }, [loadPage, search])
 
   const onRefresh = useCallback(async () => {
     setRefreshing(true)
-    await load()
+    await loadPage(0, true, search)
     setRefreshing(false)
-  }, [load])
+  }, [loadPage, search])
 
-  const filtered = search.trim()
-    ? clients.filter(c => c.name.toLowerCase().includes(search.toLowerCase()))
-    : clients
+  const loadMore = useCallback(async () => {
+    if (loadingMore || !hasMore) return
+    setLoadingMore(true)
+    await loadPage(pageRef.current + 1, false, search)
+    setLoadingMore(false)
+  }, [loadPage, loadingMore, hasMore, search])
 
   const renderItem: ListRenderItem<Client> = ({ item }) => {
     const palette = AVATAR_COLORS[item.colorIndex]
     return (
-      <TouchableOpacity style={s.row} activeOpacity={0.7}>
+      <TouchableOpacity
+        style={s.row}
+        activeOpacity={0.7}
+        onPress={() => navigation.navigate('ClientDetail', { clientId: item.id })}
+      >
         <View style={[s.avatar, { backgroundColor: palette.bg }]}>
           <Text style={[s.avatarText, { color: palette.text }]}>{getInitials(item.name)}</Text>
         </View>
@@ -139,11 +145,14 @@ export default function ClientsListScreen() {
       {/* Header */}
       <View style={s.header}>
         <Text style={s.title}>Clients</Text>
+        <TouchableOpacity onPress={() => navigation.navigate('ClientForm', {})} style={s.addBtn}>
+          <Plus size={18} color="#4F46E5" />
+        </TouchableOpacity>
       </View>
 
       {/* Search */}
       <View style={s.searchWrap}>
-        <Text style={s.searchIcon}>🔍</Text>
+        <Search size={14} color="#94A3B8" />
         <TextInput
           style={s.searchInput}
           placeholder="Search clients…"
@@ -154,28 +163,27 @@ export default function ClientsListScreen() {
         />
         {search.length > 0 && (
           <TouchableOpacity onPress={() => setSearch('')}>
-            <Text style={s.clearBtn}>✕</Text>
+            <X size={14} color="#94A3B8" />
           </TouchableOpacity>
         )}
       </View>
 
-      {clients.length > 0 && (
-        <View style={s.autoSavedBanner}>
-          <Text style={s.autoSavedText}>AUTO-SAVED FROM DOCUMENTS</Text>
-        </View>
-      )}
-
       {loading ? (
-        <ActivityIndicator color="#4F46E5" style={{ marginTop: 48 }} />
+        <Loader style={s.loaderBox} />
       ) : (
         <FlatList
-          data={filtered}
-          keyExtractor={item => item.name}
+          data={clients}
+          keyExtractor={item => item.id}
           renderItem={renderItem}
           refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} tintColor="#4F46E5" />}
+          onEndReached={loadMore}
+          onEndReachedThreshold={0.4}
+          ListFooterComponent={
+            loadingMore ? <Loader size={0.35} style={s.footerLoaderBox} /> : null
+          }
           ListEmptyComponent={
             <View style={s.empty}>
-              <Text style={s.emptyIcon}>👥</Text>
+              <Users size={40} color="#CBD5E1" />
               <Text style={s.emptyTitle}>
                 {search ? 'No clients match your search' : 'No clients yet'}
               </Text>
@@ -192,6 +200,8 @@ export default function ClientsListScreen() {
 
 const s = StyleSheet.create({
   safe: { flex: 1, backgroundColor: '#F8FAFC' },
+  loaderBox: { flex: 1, marginTop: 48 },
+  footerLoaderBox: { paddingVertical: 16 },
   header: {
     flexDirection: 'row',
     justifyContent: 'space-between',
@@ -203,6 +213,14 @@ const s = StyleSheet.create({
     borderBottomColor: '#E2E8F0',
   },
   title: { fontSize: 17, fontWeight: '700', color: '#0F172A', letterSpacing: -0.3 },
+  addBtn: {
+    width: 32,
+    height: 32,
+    borderRadius: 16,
+    backgroundColor: '#EEF2FF',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
   searchWrap: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -215,22 +233,7 @@ const s = StyleSheet.create({
     borderColor: '#E2E8F0',
     gap: 8,
   },
-  searchIcon: { fontSize: 14 },
   searchInput: { flex: 1, fontSize: 14, color: '#0F172A' },
-  clearBtn: { fontSize: 13, color: '#94A3B8', paddingHorizontal: 4 },
-  autoSavedBanner: {
-    paddingHorizontal: 16,
-    paddingVertical: 7,
-    backgroundColor: '#F8FAFC',
-    borderBottomWidth: 1,
-    borderBottomColor: '#E2E8F0',
-  },
-  autoSavedText: {
-    fontSize: 9,
-    fontWeight: '700',
-    color: '#94A3B8',
-    letterSpacing: 0.5,
-  },
   row: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -254,7 +257,6 @@ const s = StyleSheet.create({
   clientSub: { fontSize: 12, color: '#64748B', marginTop: 1 },
   chevron: { fontSize: 20, color: '#CBD5E1' },
   empty: { alignItems: 'center', paddingVertical: 56, gap: 8 },
-  emptyIcon: { fontSize: 40 },
   emptyTitle: { fontSize: 15, fontWeight: '600', color: '#0F172A' },
   emptySub: { fontSize: 13, color: '#94A3B8', textAlign: 'center', paddingHorizontal: 32 },
 })

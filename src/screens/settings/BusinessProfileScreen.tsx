@@ -23,6 +23,7 @@ import { UserProfile } from '../../types/database'
 import PhoneField from '../../components/PhoneField'
 import { showAlert } from '../../components/AppAlert'
 import { Country, DEFAULT_COUNTRY, findCountryByDial } from '../../constants/countries'
+import Loader from '../../components/Loader'
 
 const splitPhone = (phone: string | null): { country: Country; number: string } => {
   if (!phone) return { country: DEFAULT_COUNTRY, number: '' }
@@ -120,7 +121,7 @@ export default function BusinessProfileScreen({ navigation }: Props) {
     return (
       <SafeAreaView style={s.safe}>
         <NavBar title="Business profile" onBack={() => navigation.goBack()} />
-        <ActivityIndicator color="#4F46E5" style={{ flex: 1 }} />
+        <Loader style={{ flex: 1 }} />
       </SafeAreaView>
     )
   }

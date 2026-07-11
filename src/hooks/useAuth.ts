@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import { Session, User } from '@supabase/supabase-js'
 import { supabase } from '../lib/supabase'
+import { isStaleAuthError } from '../lib/authDeepLink'
 
 interface AuthState {
   session: Session | null
@@ -13,7 +14,10 @@ export const useAuth = (): AuthState => {
   const [loading, setLoading] = useState(true)
 
   useEffect(() => {
-    supabase.auth.getSession().then(({ data: { session } }) => {
+    supabase.auth.getSession().then(async ({ data: { session }, error }) => {
+      if (error && isStaleAuthError(error.message)) {
+        await supabase.auth.signOut()
+      }
       setSession(session)
       setLoading(false)
     })

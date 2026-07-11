@@ -7,6 +7,8 @@ export type AuthStackParams = {
   Login: undefined
   Register: undefined
   ForgotPassword: undefined
+  Terms: undefined
+  Privacy: undefined
 }
 
 export type HomeStackParams = {
@@ -20,6 +22,8 @@ export type DocumentsStackParams = {
 
 export type ClientsStackParams = {
   ClientsList: undefined
+  ClientDetail: { clientId: string }
+  ClientForm: { clientId?: string }
 }
 
 export type SettingsStackParams = {
@@ -29,14 +33,30 @@ export type SettingsStackParams = {
   Preferences: undefined
   AccountSettings: undefined
   TemplateManager: undefined
+  Terms: undefined
+  Privacy: undefined
 }
 
 export type CreateStackParams = {
-  TemplatePicker: { documentType: DocumentType; parentId?: string }
+  TemplatePicker: {
+    documentType: DocumentType
+    parentId?: string
+    // Present when re-picking a template for an already-created document
+    // (e.g. from the Preview screen) rather than starting a new one.
+    documentId?: string
+    currentTemplateId?: string
+    // Present when starting a document from a client's page — pre-fills
+    // the client on the details screen.
+    clientId?: string
+  }
   DocumentDetails: {
     templateId: string
     documentType: DocumentType
     parentId?: string
+    clientId?: string
+    // Present when editing an existing document rather than starting a new
+    // one — the form loads that document's data and saves back onto it.
+    editDocumentId?: string
   }
   DocumentPreview: { documentId: string }
   DocumentSaved: { documentId: string; documentType: DocumentType }

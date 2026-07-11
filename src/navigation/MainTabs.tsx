@@ -1,7 +1,7 @@
 import React, { useState } from 'react'
-import { View, TouchableOpacity, StyleSheet, Text, Modal, Pressable } from 'react-native'
+import { View, TouchableOpacity, StyleSheet, Text, Modal, Pressable, Image } from 'react-native'
 import { createBottomTabNavigator, BottomTabBarProps } from '@react-navigation/bottom-tabs'
-import { Home, FileText, Users, Settings, ClipboardList, Receipt, ChevronRight, LucideIcon } from 'lucide-react-native'
+import { Home, FileText, Users, Settings, ChevronRight, ClipboardList, LucideIcon } from 'lucide-react-native'
 import { MainTabParams } from './types'
 import { DocumentType } from '../types/database'
 import HomeStack from './stacks/HomeStack'
@@ -13,13 +13,16 @@ const Tab = createBottomTabNavigator<MainTabParams>()
 
 type CreateTarget = { screen: string; params: { documentType: DocumentType } }
 
+const receiptIcon = require('../assets/receipt.jpeg')
+
 interface DocTypeOption {
   type: DocumentType
   label: string
   desc: string
   accent: string
   iconBg: string
-  icon: LucideIcon
+  icon?: LucideIcon
+  image?: any
   // Invoice is the most-used document type, so it stays visually emphasized
   // as the default pick in this sheet — not tied to any actual selection.
   recommended?: boolean
@@ -28,7 +31,7 @@ interface DocTypeOption {
 const DOC_TYPES: DocTypeOption[] = [
   { type: 'estimate', label: 'Estimate', desc: 'Quote a job before it starts', accent: '#0F172A', iconBg: '#EEF2FF', icon: ClipboardList },
   { type: 'invoice', label: 'Invoice', desc: 'Bill a client for your work', accent: '#3730A3', iconBg: '#C7D2FE', icon: FileText, recommended: true },
-  { type: 'receipt', label: 'Receipt', desc: 'Confirm a payment was received', accent: '#0F172A', iconBg: '#FFFBEB', icon: Receipt },
+  { type: 'receipt', label: 'Receipt', desc: 'Confirm a payment was received', accent: '#0F172A', iconBg: '#FFFBEB', image: receiptIcon },
 ]
 
 function TabIcon({ name, color }: { name: string; color: string }) {
@@ -68,7 +71,11 @@ function TabBar({ state, descriptors, navigation }: BottomTabBarProps) {
                 activeOpacity={0.75}
               >
                 <View style={[sheet.iconBox, { backgroundColor: dt.iconBg }]}>
-                  <dt.icon size={18} color={dt.recommended ? '#4F46E5' : '#334155'} />
+                  {dt.image ? (
+                    <Image source={dt.image} style={sheet.iconImage} resizeMode="contain" />
+                  ) : (
+                    dt.icon && <dt.icon size={18} color={dt.recommended ? '#4F46E5' : '#334155'} />
+                  )}
                 </View>
                 <View style={{ flex: 1 }}>
                   <Text style={[sheet.rowLabel, dt.recommended && { color: dt.accent }]}>{dt.label}</Text>
@@ -175,6 +182,7 @@ const sheet = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
   },
+  iconImage: { width: 22, height: 22 },
   rowLabel: { fontSize: 13, fontWeight: '600', color: '#0F172A', marginBottom: 1 },
   rowDesc: { fontSize: 11, color: '#64748B' },
   dismiss: { fontSize: 11, color: '#94A3B8', textAlign: 'center', marginTop: 14 },

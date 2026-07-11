@@ -17,15 +17,20 @@ type BankDetailsInsert = Database['public']['Tables']['bank_details']['Insert']
 export const getDocuments = (
   userId: string,
   filters?: { type?: DocumentType; status?: DocumentStatus },
+  range?: { from: number; to: number },
 ) => {
   let query = supabase
     .from('documents')
-    .select('*')
+    .select(`
+      *,
+      recipient:document_recipient(name)
+    `)
     .eq('user_id', userId)
     .order('created_at', { ascending: false })
 
   if (filters?.type) query = query.eq('document_type', filters.type)
   if (filters?.status) query = query.eq('status', filters.status)
+  if (range) query = query.range(range.from, range.to)
 
   return query
 }
@@ -43,6 +48,17 @@ export const getDocumentWithDetails = (documentId: string) =>
     `)
     .eq('id', documentId)
     .single()
+
+/** Child document created from a parent (e.g. estimate → invoice, invoice → receipt). */
+export const getChildDocument = (parentId: string, documentType: DocumentType) =>
+  supabase
+    .from('documents')
+    .select('id, document_number, document_type, status')
+    .eq('parent_id', parentId)
+    .eq('document_type', documentType)
+    .order('created_at', { ascending: false })
+    .limit(1)
+    .maybeSingle()
 
 // ── Document number ──────────────────────────────────────────
 
@@ -124,7 +140,43 @@ export const convertDocument = async (
   })
   if (cloneErr) return { data: null, error: cloneErr }
 
+  // clone_document_children does NOT copy document_sender, so without this the
+  // converted doc renders with no business info/logo (which shows up as a dark
+  // empty logo tile on dark-header templates). Copy the parent's sender snapshot
+  // across. Idempotent: skip if a sender already exists for the new doc.
+  const { error: senderErr } = await cloneDocumentSender(parentId, doc.id)
+  if (senderErr) return { data: null, error: senderErr }
+
   return { data: doc, error: null }
+}
+
+const cloneDocumentSender = async (parentId: string, newId: string) => {
+  const { data: existing } = await supabase
+    .from('document_sender')
+    .select('id')
+    .eq('document_id', newId)
+    .maybeSingle()
+  if (existing) return { error: null }
+
+  const { data: parentSender, error: fetchErr } = await supabase
+    .from('document_sender')
+    .select('*')
+    .eq('document_id', parentId)
+    .maybeSingle()
+  if (fetchErr) return { error: fetchErr }
+  if (!parentSender) return { error: null }
+
+  const {
+    id: _id,
+    document_id: _documentId,
+    created_at: _createdAt,
+    ...senderFields
+  } = parentSender as SenderInsert & { id?: string; created_at?: string }
+
+  const { error: insertErr } = await supabase
+    .from('document_sender')
+    .insert({ ...senderFields, document_id: newId })
+  return { error: insertErr }
 }
 
 // ── Update ───────────────────────────────────────────────────
@@ -136,6 +188,57 @@ export const updateDocument = (documentId: string, updates: DocumentUpdate) =>
     .eq('id', documentId)
     .select()
     .single()
+
+export const updateDocumentSenderLogo = (documentId: string, logoUrl: string | null) =>
+  supabase
+    .from('document_sender')
+    .update({ logo_url: logoUrl })
+    .eq('document_id', documentId)
+
+// Full edit of an existing document — replaces its recipient, line items,
+// and bank details wholesale rather than trying to diff them, since the
+// edit form doesn't track which rows are new/changed/removed.
+export interface UpdateDocumentFullPayload {
+  document: DocumentUpdate
+  recipient: Omit<RecipientInsert, 'document_id'>
+  lineItems: Omit<LineItemInsert, 'document_id'>[]
+  bankDetails?: Omit<BankDetailsInsert, 'document_id'>
+}
+
+export const updateDocumentFull = async (documentId: string, payload: UpdateDocumentFullPayload) => {
+  const { document, recipient, lineItems, bankDetails } = payload
+
+  const { data: doc, error: docErr } = await supabase
+    .from('documents')
+    .update(document)
+    .eq('id', documentId)
+    .select()
+    .single()
+  if (docErr) return { data: null, error: docErr }
+
+  const [recipientRes, lineItemsDeleteRes, bankDeleteRes] = await Promise.all([
+    supabase.from('document_recipient').update(recipient).eq('document_id', documentId),
+    supabase.from('line_items').delete().eq('document_id', documentId),
+    supabase.from('bank_details').delete().eq('document_id', documentId),
+  ])
+  if (recipientRes.error) return { data: null, error: recipientRes.error }
+  if (lineItemsDeleteRes.error) return { data: null, error: lineItemsDeleteRes.error }
+  if (bankDeleteRes.error) return { data: null, error: bankDeleteRes.error }
+
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  const inserts: Promise<any>[] = [
+    supabase.from('line_items').insert(lineItems.map(item => ({ ...item, document_id: documentId }))),
+  ]
+  if (bankDetails) {
+    inserts.push(supabase.from('bank_details').insert({ ...bankDetails, document_id: documentId }))
+  }
+  const results = await Promise.all(inserts)
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  const insertError = results.find((r: any) => r.error)
+  if (insertError) return { data: null, error: insertError.error }
+
+  return { data: doc, error: null }
+}
 
 export const markDocumentPaid = (
   documentId: string,
@@ -158,22 +261,13 @@ export const savePdfUrl = (documentId: string, pdfUrl: string) =>
 export const deleteDocument = (documentId: string) =>
   supabase.from('documents').delete().eq('id', documentId)
 
-// ── Clients (derived from recipients) ────────────────────────
-
-export const getClients = (userId: string) =>
-  supabase
-    .from('document_recipient')
-    .select('name, email, phone, document_id, documents!inner(user_id)')
-    .eq('documents.user_id', userId)
-    .order('name')
-
 // ── Dashboard queries ─────────────────────────────────────────
 
 export const getRecentDocuments = (userId: string, limit = 5) =>
   supabase
     .from('documents')
     .select(`
-      id, document_number, document_type, status, total_amount, currency, issue_date,
+      id, document_number, document_type, status, total_amount, currency, issue_date, due_date,
       recipient:document_recipient(name)
     `)
     .eq('user_id', userId)

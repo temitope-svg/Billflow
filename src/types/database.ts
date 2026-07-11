@@ -1,5 +1,5 @@
 export type DocumentType = 'estimate' | 'invoice' | 'receipt'
-export type EstimateStatus = 'draft' | 'sent' | 'accepted' | 'declined' | 'expired'
+export type EstimateStatus = 'draft' | 'sent' | 'cancelled'
 export type InvoiceStatus = 'draft' | 'sent' | 'paid' | 'overdue' | 'cancelled'
 export type ReceiptStatus = 'draft' | 'issued'
 export type DocumentStatus = EstimateStatus | InvoiceStatus | ReceiptStatus
@@ -24,6 +24,9 @@ export interface Database {
           currency: string
           date_format: string
           default_vat_rate: number | null
+          default_estimate_template_id: string | null
+          default_invoice_template_id: string | null
+          default_receipt_template_id: string | null
           est_count: number
           inv_count: number
           rec_count: number
@@ -44,6 +47,9 @@ export interface Database {
           currency?: string
           date_format?: string
           default_vat_rate?: number | null
+          default_estimate_template_id?: string | null
+          default_invoice_template_id?: string | null
+          default_receipt_template_id?: string | null
           est_count?: number
           inv_count?: number
           rec_count?: number
@@ -61,6 +67,9 @@ export interface Database {
           currency?: string
           date_format?: string
           default_vat_rate?: number | null
+          default_estimate_template_id?: string | null
+          default_invoice_template_id?: string | null
+          default_receipt_template_id?: string | null
         }
       }
       templates: {
@@ -210,6 +219,7 @@ export interface Database {
         Row: {
           id: string
           document_id: string
+          client_id: string | null
           name: string
           email: string | null
           phone: string | null
@@ -219,6 +229,7 @@ export interface Database {
         Insert: {
           id?: string
           document_id: string
+          client_id?: string | null
           name: string
           email?: string | null
           phone?: string | null
@@ -226,11 +237,44 @@ export interface Database {
           tax_id?: string | null
         }
         Update: {
+          client_id?: string | null
           name?: string
           email?: string | null
           phone?: string | null
           address?: string | null
           tax_id?: string | null
+        }
+      }
+      clients: {
+        Row: {
+          id: string
+          user_id: string
+          name: string
+          email: string | null
+          phone: string | null
+          address: string | null
+          tax_id: string | null
+          notes: string | null
+          created_at: string
+          updated_at: string
+        }
+        Insert: {
+          id?: string
+          user_id: string
+          name: string
+          email?: string | null
+          phone?: string | null
+          address?: string | null
+          tax_id?: string | null
+          notes?: string | null
+        }
+        Update: {
+          name?: string
+          email?: string | null
+          phone?: string | null
+          address?: string | null
+          tax_id?: string | null
+          notes?: string | null
         }
       }
       line_items: {
@@ -301,6 +345,10 @@ export interface Database {
         Args: { doc_id: string }
         Returns: boolean
       }
+      delete_user_account: {
+        Args: Record<string, never>
+        Returns: undefined
+      }
     }
   }
 }
@@ -313,6 +361,7 @@ export type DocumentSender = Database['public']['Tables']['document_sender']['Ro
 export type DocumentRecipient = Database['public']['Tables']['document_recipient']['Row']
 export type LineItem = Database['public']['Tables']['line_items']['Row']
 export type BankDetails = Database['public']['Tables']['bank_details']['Row']
+export type Client = Database['public']['Tables']['clients']['Row']
 
 // Full document with all relations (for preview/detail screens)
 export interface DocumentWithDetails extends Document {

@@ -2,22 +2,13 @@ import { generatePDF } from 'react-native-html-to-pdf'
 import Share from 'react-native-share'
 import { DocumentWithDetails, LineItem } from '../types/database'
 import { getTemplate, getTemplateFragments } from '../pdf-templates/registry'
+import { symbolFor } from '../constants/currencies'
+import { formatDate, DateFormatKey } from '../utils/formatDate'
+import { resolveLogoUrl } from '../utils/documentLogo'
 
 // A4 in points (react-native-html-to-pdf defaults to US Letter otherwise)
 const A4_WIDTH_PT = 595
 const A4_HEIGHT_PT = 842
-
-const MONTH_NAMES = [
-  'January', 'February', 'March', 'April', 'May', 'June',
-  'July', 'August', 'September', 'October', 'November', 'December',
-]
-
-const formatDate = (iso: string | null): string => {
-  if (!iso) return ''
-  const date = new Date(iso)
-  if (Number.isNaN(date.getTime())) return iso
-  return `${MONTH_NAMES[date.getUTCMonth()]} ${date.getUTCDate()}, ${date.getUTCFullYear()}`
-}
 
 const formatAmount = (value: number | null): string => (value ?? 0).toFixed(2)
 
@@ -35,18 +26,27 @@ const fillPlaceholders = (html: string, values: Record<string, string>): string 
     html,
   )
 
-const buildLineItemsRows = (items: LineItem[], currency: string): string =>
+// Matches the header row's own padding/alignment (each template's <thead>
+// cells use the same 10px 8px padding and right-align for numeric columns) —
+// the header renders fine on its own, but these are the data-row cells the
+// header pattern was never applied to, so they landed unaligned and cramped.
+const lineItemCell = (value: string, borderColor: string, align: 'left' | 'right'): string =>
+  `<td style="padding:10px 8px; border-bottom:1px solid ${borderColor}; text-align:${align};">${value}</td>`
+
+const buildLineItemsRows = (items: LineItem[], currencySymbol: string, borderColor: string): string =>
   [...items]
     .sort((a, b) => a.position - b.position)
-    .map(item => (
-      '<tr>' +
-      `<td>${escapeHtml(item.description)}</td>` +
-      `<td>${item.quantity}</td>` +
-      `<td>${escapeHtml(item.unit ?? '')}</td>` +
-      `<td>${currency}${formatAmount(item.unit_price)}</td>` +
-      `<td>${currency}${formatAmount(item.total_price)}</td>` +
-      '</tr>'
-    ))
+    .map(item => {
+      const unitDisplay = item.unit?.trim() || (item.quantity !== 1 ? String(item.quantity) : '')
+      return (
+        '<tr>' +
+        lineItemCell(escapeHtml(item.description), borderColor, 'left') +
+        lineItemCell(escapeHtml(unitDisplay), borderColor, 'left') +
+        lineItemCell(`${currencySymbol}${formatAmount(item.unit_price)}`, borderColor, 'right') +
+        lineItemCell(`${currencySymbol}${formatAmount(item.total_price)}`, borderColor, 'right') +
+        '</tr>'
+      )
+    })
     .join('')
 
 const buildSignatureBlock = (doc: DocumentWithDetails): string => {
@@ -71,15 +71,16 @@ export interface GeneratePdfResult {
   filePath: string
 }
 
-export const generateDocumentPdf = async (doc: DocumentWithDetails): Promise<GeneratePdfResult> => {
-  if (!doc.template) throw new Error('Document has no template assigned')
+// Builds the exact HTML used for the exported PDF — also used by the
+// Preview screen (in a WebView) so what you see there matches the real
+// output, not a hand-rolled approximation of it.
+export const buildDocumentHtml = (doc: DocumentWithDetails, dateFormat: DateFormatKey = 'DD/MM/YYYY'): string | null => {
+  if (!doc.template) return null
 
   const template = getTemplate(doc.template.name, doc.document_type)
-  if (!template) {
-    throw new Error(`No PDF template found for "${doc.template.name}" (${doc.document_type})`)
-  }
+  if (!template) return null
 
-  const currency = doc.currency ?? ''
+  const currencySymbol = symbolFor(doc.currency)
 
   const values: Record<string, string> = {
     business_name: escapeHtml(doc.sender?.business_name ?? ''),
@@ -87,17 +88,17 @@ export const generateDocumentPdf = async (doc: DocumentWithDetails): Promise<Gen
     business_email: escapeHtml(doc.sender?.email ?? ''),
     business_phone: escapeHtml(doc.sender?.phone ?? ''),
     business_tax_id: escapeHtml(doc.sender?.tax_id ?? ''),
-    logo_url: doc.sender?.logo_url ?? '',
+    logo_url: resolveLogoUrl(doc.sender?.logo_url),
     client_name: escapeHtml(doc.recipient?.name ?? ''),
     client_address: escapeHtml(doc.recipient?.address ?? ''),
     client_email: escapeHtml(doc.recipient?.email ?? ''),
     client_phone: escapeHtml(doc.recipient?.phone ?? ''),
     document_number: escapeHtml(doc.document_number),
     document_type: doc.document_type,
-    issue_date: formatDate(doc.issue_date),
-    due_date: formatDate(doc.due_date),
-    valid_until: formatDate(doc.valid_until),
-    paid_date: formatDate(doc.paid_date),
+    issue_date: formatDate(doc.issue_date, dateFormat, ''),
+    due_date: formatDate(doc.due_date, dateFormat, ''),
+    valid_until: formatDate(doc.valid_until, dateFormat, ''),
+    paid_date: formatDate(doc.paid_date, dateFormat, ''),
     terms: escapeHtml(doc.terms ?? ''),
     notes: escapeHtml(doc.notes ?? ''),
     payment_method: escapeHtml(doc.payment_method ?? ''),
@@ -107,13 +108,27 @@ export const generateDocumentPdf = async (doc: DocumentWithDetails): Promise<Gen
     vat_rate: doc.vat_rate != null ? String(doc.vat_rate) : '0',
     vat_amount: formatAmount(doc.vat_amount),
     total_amount: formatAmount(doc.total_amount),
-    currency,
-    line_items_rows: buildLineItemsRows(doc.line_items, currency),
+    currency: currencySymbol,
+    line_items_rows: buildLineItemsRows(doc.line_items, currencySymbol, template.layoutConfig.borderColor),
     signature_block: buildSignatureBlock(doc),
     bank_details_block: buildBankDetailsBlock(doc),
   }
 
-  const filledHtml = fillPlaceholders(template.html, values)
+  return fillPlaceholders(template.html, values)
+}
+
+export const generateDocumentPdf = async (
+  doc: DocumentWithDetails,
+  dateFormat: DateFormatKey = 'DD/MM/YYYY',
+): Promise<GeneratePdfResult> => {
+  const filledHtml = buildDocumentHtml(doc, dateFormat)
+  if (!filledHtml) {
+    throw new Error(
+      doc.template
+        ? `No PDF template found for "${doc.template.name}" (${doc.document_type})`
+        : 'Document has no template assigned',
+    )
+  }
 
   const result = await generatePDF({
     html: filledHtml,
@@ -133,6 +148,6 @@ export const shareDocumentPdf = async (filePath: string, fileName: string): Prom
     url,
     type: 'application/pdf',
     filename: fileName,
-    failOnCancel: true,
+    failOnCancel: false,
   })
 }

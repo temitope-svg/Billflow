@@ -17,6 +17,7 @@ import { getProfile, updateProfile } from '../../services/profile'
 import { showAlert } from '../../components/AppAlert'
 import { CURRENCIES, CURRENCY_SYMBOLS } from '../../constants/currencies'
 import { UserProfile } from '../../types/database'
+import Loader from '../../components/Loader'
 
 type Props = {
   navigation: NativeStackNavigationProp<SettingsStackParams, 'Preferences'>
@@ -67,7 +68,7 @@ export default function PreferencesScreen({ navigation }: Props) {
     return (
       <SafeAreaView style={s.safe}>
         <NavBar title="Preferences" onBack={() => navigation.goBack()} />
-        <ActivityIndicator color="#4F46E5" style={{ flex: 1 }} />
+        <Loader style={{ flex: 1 }} />
       </SafeAreaView>
     )
   }

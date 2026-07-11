@@ -5,7 +5,6 @@ import {
   TouchableOpacity,
   StyleSheet,
   ScrollView,
-  ActivityIndicator,
   Image,
 } from 'react-native'
 import { SafeAreaView } from 'react-native-safe-area-context'
@@ -26,6 +25,7 @@ import { getProfile } from '../../services/profile'
 import { supabase } from '../../lib/supabase'
 import { showAlert } from '../../components/AppAlert'
 import { UserProfile } from '../../types/database'
+import Loader from '../../components/Loader'
 
 type Props = {
   navigation: NativeStackNavigationProp<SettingsStackParams, 'SettingsHome'>
@@ -114,7 +114,7 @@ export default function SettingsHomeScreen({ navigation }: Props) {
       <ScrollView contentContainerStyle={s.scroll} showsVerticalScrollIndicator={false}>
         {/* Profile card */}
         {loading ? (
-          <ActivityIndicator color="#4F46E5" style={{ marginVertical: 24 }} />
+          <Loader size={0.5} style={{ marginVertical: 24 }} />
         ) : (
           <TouchableOpacity
             style={s.profileCard}
@@ -169,8 +169,17 @@ export default function SettingsHomeScreen({ navigation }: Props) {
           </View>
         ))}
 
-        {/* App version */}
-        <Text style={s.version}>Invoicio v1.0.0</Text>
+        {/* App version & legal */}
+        <Text style={s.version}>Billflow v0.0.1</Text>
+        <View style={s.legalRow}>
+          <Text style={s.legalText} onPress={() => navigation.navigate('Privacy')}>
+            Privacy Policy
+          </Text>
+          <Text style={s.legalSep}> - </Text>
+          <Text style={s.legalText} onPress={() => navigation.navigate('Terms')}>
+            Terms & Conditions
+          </Text>
+        </View>
 
         <View style={{ height: 30 }} />
       </ScrollView>
@@ -245,4 +254,13 @@ const s = StyleSheet.create({
   rowLabel: { fontSize: 14, fontWeight: '500', color: '#0F172A', marginBottom: 1 },
   rowSub: { fontSize: 11, color: '#94A3B8' },
   version: { textAlign: 'center', fontSize: 11, color: '#CBD5E1', marginTop: 20 },
+  legalRow: {
+    flexDirection: 'row',
+    justifyContent: 'center',
+    alignItems: 'center',
+    marginTop: 6,
+    paddingHorizontal: 16,
+  },
+  legalText: { fontSize: 11, color: '#4F46E5', fontWeight: '500' },
+  legalSep: { fontSize: 11, color: '#000000', fontWeight: '500' },
 })

@@ -12,9 +12,12 @@ import {
 import { SafeAreaView } from 'react-native-safe-area-context'
 import { NativeStackNavigationProp } from '@react-navigation/native-stack'
 import { RouteProp } from '@react-navigation/native'
+import { ChevronLeft, Calendar, Info } from 'lucide-react-native'
 import { CreateStackParams } from '../../navigation/types'
 import { getDocumentWithDetails, markDocumentPaid } from '../../services/documents'
+import { symbolFor } from '../../constants/currencies'
 import { DocumentWithDetails } from '../../types/database'
+import Loader from '../../components/Loader'
 
 type Props = {
   navigation: NativeStackNavigationProp<CreateStackParams, 'MarkPaidConfirm'>
@@ -25,7 +28,8 @@ const PAYMENT_METHODS = ['Bank transfer', 'Cash', 'POS', 'Cheque']
 
 const today = () => new Date().toISOString().split('T')[0]
 
-const formatAmt = (n: number) => `₦${n.toLocaleString('en-NG', { minimumFractionDigits: 0, maximumFractionDigits: 2 })}`
+const formatAmt = (n: number, currency?: string | null) =>
+  `${symbolFor(currency)}${n.toLocaleString('en-NG', { minimumFractionDigits: 0, maximumFractionDigits: 2 })}`
 
 export default function MarkPaidConfirmScreen({ navigation, route }: Props) {
   const { documentId } = route.params
@@ -59,19 +63,19 @@ export default function MarkPaidConfirmScreen({ navigation, route }: Props) {
   if (loading || !doc) {
     return (
       <SafeAreaView style={s.safe}>
-        <ActivityIndicator color="#10B981" style={{ flex: 1 }} />
+        <Loader style={{ flex: 1 }} />
       </SafeAreaView>
     )
   }
 
-  const subtitle = `${doc.document_number} · ${doc.recipient?.name ?? '—'} · ${formatAmt(doc.total_amount)}`
+  const subtitle = `${doc.document_number} · ${doc.recipient?.name ?? '—'} · ${formatAmt(doc.total_amount, doc.currency)}`
 
   return (
     <SafeAreaView style={s.safe} edges={['top']}>
       {/* Nav */}
       <View style={s.navBar}>
         <TouchableOpacity onPress={() => navigation.goBack()} style={{ padding: 4 }}>
-          <Text style={s.backArrow}>←</Text>
+          <ChevronLeft size={22} color="#64748B" />
         </TouchableOpacity>
         <Text style={s.navTitle}>Mark as paid</Text>
         <View style={{ width: 28 }} />
@@ -81,7 +85,7 @@ export default function MarkPaidConfirmScreen({ navigation, route }: Props) {
         {/* Header */}
         <View style={s.headerBox}>
           <View style={s.nairaIcon}>
-            <Text style={{ fontSize: 24 }}>₦</Text>
+            <Text style={{ fontSize: 24 }}>{symbolFor(doc.currency)}</Text>
           </View>
           <Text style={s.confirmTitle}>Confirm payment</Text>
           <Text style={s.confirmSub}>{subtitle}</Text>
@@ -98,7 +102,9 @@ export default function MarkPaidConfirmScreen({ navigation, route }: Props) {
               placeholder="YYYY-MM-DD"
               placeholderTextColor="#94A3B8"
             />
-            <Text style={{ fontSize: 16, color: '#94A3B8', paddingRight: 12 }}>📅</Text>
+            <View style={{ paddingRight: 12 }}>
+              <Calendar size={16} color="#94A3B8" />
+            </View>
           </View>
         </View>
 
@@ -132,7 +138,7 @@ export default function MarkPaidConfirmScreen({ navigation, route }: Props) {
 
         {/* Info box */}
         <View style={s.infoBox}>
-          <Text style={s.infoIcon}>ℹ</Text>
+          <Info size={16} color="#10B981" style={{ marginTop: 1 }} />
           <Text style={s.infoText}>
             After confirming, you'll be taken to the{' '}
             <Text style={s.infoBold}>receipt details</Text> screen to review before saving.
@@ -173,7 +179,6 @@ const s = StyleSheet.create({
     borderBottomWidth: 1,
     borderBottomColor: '#E2E8F0',
   },
-  backArrow: { fontSize: 22, color: '#64748B' },
   navTitle: { fontSize: 15, fontWeight: '700', color: '#0F172A' },
   scroll: { padding: 20 },
   headerBox: { alignItems: 'center', gap: 6, paddingBottom: 20 },
@@ -230,7 +235,6 @@ const s = StyleSheet.create({
     gap: 10,
     alignItems: 'flex-start',
   },
-  infoIcon: { fontSize: 16, color: '#10B981', marginTop: 1 },
   infoText: { flex: 1, fontSize: 12, color: '#065F46', lineHeight: 19 },
   infoBold: { fontWeight: '700' },
   ctas: {

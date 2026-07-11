@@ -43,7 +43,6 @@ export const html = `<!DOCTYPE html>
       <thead>
         <tr>
           <td style="text-align:left; font-weight:700; font-size:12px; color:#2B2118; border:1px solid #A67C3D; padding:10px 12px; background-color:#F3E9CE;">Description</td>
-          <td style="text-align:right; font-weight:700; font-size:12px; color:#2B2118; border:1px solid #A67C3D; padding:10px 12px; background-color:#F3E9CE;">Qty</td>
           <td style="text-align:left; font-weight:700; font-size:12px; color:#2B2118; border:1px solid #A67C3D; padding:10px 12px; background-color:#F3E9CE;">Unit</td>
           <td style="text-align:right; font-weight:700; font-size:12px; color:#2B2118; border:1px solid #A67C3D; padding:10px 12px; background-color:#F3E9CE;">Unit Price</td>
           <td style="text-align:right; font-weight:700; font-size:12px; color:#2B2118; border:1px solid #A67C3D; padding:10px 12px; background-color:#F3E9CE;">Total</td>

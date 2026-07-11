@@ -2,19 +2,27 @@ import React, { useEffect, useState } from 'react'
 import {
   View,
   Text,
+  Image,
   ScrollView,
   TouchableOpacity,
   StyleSheet,
-  ActivityIndicator,
   Alert,
-  Share,
+  ActivityIndicator,
 } from 'react-native'
 import { SafeAreaView } from 'react-native-safe-area-context'
 import { NativeStackNavigationProp } from '@react-navigation/native-stack'
-import { RouteProp, useNavigation } from '@react-navigation/native'
-import { DocumentsStackParams } from '../../navigation/types'
-import { getDocumentWithDetails, deleteDocument } from '../../services/documents'
+import { RouteProp, useNavigation, NavigationProp } from '@react-navigation/native'
+import { ChevronLeft, Share2, Trash2, CircleCheckBig, FileText, SquarePen, Eye } from 'lucide-react-native'
+import { DocumentsStackParams, RootStackParams } from '../../navigation/types'
+import { getDocumentWithDetails, getChildDocument, deleteDocument } from '../../services/documents'
+import { symbolFor } from '../../constants/currencies'
 import { DocumentType, DocumentWithDetails } from '../../types/database'
+import Loader from '../../components/Loader'
+import { useDocumentPdf } from '../../hooks/useDocumentPdf'
+import { getStatusBadge } from '../../utils/documentStatus'
+import { formatUnitField } from '../../utils/lineItems'
+import { useDateFormat } from '../../hooks/useDateFormat'
+import { navigateToCreateFlow } from '../../navigation/navigationHelpers'
 
 type Props = {
   navigation: NativeStackNavigationProp<DocumentsStackParams, 'DocumentDetail'>
@@ -33,38 +41,42 @@ const TYPE_FAINT: Record<DocumentType, string> = {
   receipt:  '#ECFDF5',
 }
 
-const STATUS_CONFIG: Record<string, { bg: string; text: string; label: string }> = {
-  draft:     { bg: '#F1F5F9', text: '#64748B', label: 'Draft' },
-  sent:      { bg: '#EEF2FF', text: '#4F46E5', label: 'Sent' },
-  paid:      { bg: '#D1FAE5', text: '#065F46', label: 'Paid' },
-  overdue:   { bg: '#FEE2E2', text: '#991B1B', label: 'Overdue' },
-  cancelled: { bg: '#F1F5F9', text: '#94A3B8', label: 'Cancelled' },
-  accepted:  { bg: '#D1FAE5', text: '#065F46', label: 'Accepted' },
-  expired:   { bg: '#FEF3C7', text: '#92400E', label: 'Expired' },
-  issued:    { bg: '#D1FAE5', text: '#065F46', label: 'Issued' },
-}
+const formatAmt = (n: number, currency?: string | null) =>
+  `${symbolFor(currency)}${n.toLocaleString('en-NG', { minimumFractionDigits: 0, maximumFractionDigits: 2 })}`
 
-const formatDate = (iso: string | null) => {
-  if (!iso) return '—'
-  const d = new Date(iso)
-  const months = ['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec']
-  return `${months[d.getMonth()]} ${d.getDate()}, ${d.getFullYear()}`
-}
-
-const formatAmt = (n: number) =>
-  `₦${n.toLocaleString('en-NG', { minimumFractionDigits: 0, maximumFractionDigits: 2 })}`
+const receiptIcon = require('../../assets/receipt.jpeg')
 
 export default function DocumentDetailScreen({ navigation, route }: Props) {
   const { documentId } = route.params
-  const rootNav = useNavigation()
+  const rootNav = useNavigation<NavigationProp<RootStackParams>>()
+  const { formatDate } = useDateFormat()
   const [doc, setDoc] = useState<DocumentWithDetails | null>(null)
+  const [childInvoiceId, setChildInvoiceId] = useState<string | null>(null)
+  const [childReceiptId, setChildReceiptId] = useState<string | null>(null)
   const [loading, setLoading] = useState(true)
+  const { busy: pdfBusy, sharePdf } = useDocumentPdf(doc)
 
   useEffect(() => {
-    getDocumentWithDetails(documentId).then(({ data }) => {
-      if (data) setDoc(data as unknown as DocumentWithDetails)
+    const load = async () => {
+      const { data } = await getDocumentWithDetails(documentId)
+      if (!data) {
+        setLoading(false)
+        return
+      }
+      const loaded = data as unknown as DocumentWithDetails
+      setDoc(loaded)
+
+      if (loaded.document_type === 'estimate') {
+        const { data: child } = await getChildDocument(documentId, 'invoice')
+        setChildInvoiceId(child?.id ?? null)
+      }
+      if (loaded.document_type === 'invoice') {
+        const { data: child } = await getChildDocument(documentId, 'receipt')
+        setChildReceiptId(child?.id ?? null)
+      }
       setLoading(false)
-    })
+    }
+    load()
   }, [documentId])
 
   if (loading || !doc) {
@@ -72,31 +84,26 @@ export default function DocumentDetailScreen({ navigation, route }: Props) {
       <SafeAreaView style={s.safe}>
         <View style={s.navBar}>
           <TouchableOpacity onPress={() => navigation.goBack()} style={{ padding: 4 }}>
-            <Text style={s.backArrow}>←</Text>
+            <ChevronLeft size={22} color="#64748B" />
           </TouchableOpacity>
         </View>
-        <ActivityIndicator color="#4F46E5" style={{ flex: 1 }} />
+        <Loader style={{ flex: 1 }} />
       </SafeAreaView>
     )
   }
 
   const accent = TYPE_ACCENT[doc.document_type]
   const faint  = TYPE_FAINT[doc.document_type]
-  const sc     = STATUS_CONFIG[doc.status] ?? STATUS_CONFIG.draft
+  const sc = getStatusBadge(doc)
   const sender    = doc.sender
   const recipient = doc.recipient
   const items     = doc.line_items ?? []
   const bank      = doc.bank_details
 
   const typeLabel = doc.document_type.charAt(0).toUpperCase() + doc.document_type.slice(1)
+  const fmt = (n: number) => formatAmt(n, doc.currency)
 
-  const shareText = `${doc.document_number} — ${recipient?.name ?? ''} — ${formatAmt(doc.total_amount)}`
-
-  const handleShare = async () => {
-    try {
-      await Share.share({ message: shareText, title: doc.document_number })
-    } catch { /* user cancelled */ }
-  }
+  const handleSharePdf = () => sharePdf()
 
   const handleDelete = () => {
     Alert.alert(
@@ -117,32 +124,50 @@ export default function DocumentDetailScreen({ navigation, route }: Props) {
   }
 
   const navigateToCreate = (docType: DocumentType, pId?: string) => {
-    ;(rootNav as any).navigate('CreateFlow', {
-      screen: 'TemplatePicker',
-      params: { documentType: docType, parentId: pId },
+    navigateToCreateFlow(rootNav, 'TemplatePicker', { documentType: docType, parentId: pId })
+  }
+
+  const handleEdit = () => {
+    if (!doc.template_id) {
+      Alert.alert('No template', 'This document has no template assigned, so it can\'t be edited.')
+      return
+    }
+    navigateToCreateFlow(rootNav, 'DocumentDetails', {
+      templateId: doc.template_id,
+      documentType: doc.document_type,
+      editDocumentId: doc.id,
     })
   }
 
   const canMarkPaid = doc.document_type === 'invoice' && doc.status !== 'paid'
-  const canConvertToInvoice = doc.document_type === 'estimate' && doc.status !== 'cancelled'
-  const canIssueReceipt = doc.document_type === 'invoice' && doc.status === 'paid' && !doc.parent_id
+  const canViewInvoice = doc.document_type === 'estimate' && !!childInvoiceId
+  const canConvertToInvoice = doc.document_type === 'estimate' && !childInvoiceId && doc.status !== 'cancelled'
+  const canViewReceipt = doc.document_type === 'invoice' && doc.status === 'paid' && !!childReceiptId
+  const canIssueReceipt = doc.document_type === 'invoice' && doc.status === 'paid' && !childReceiptId
 
   return (
     <SafeAreaView style={s.safe} edges={['top']}>
       {/* Nav bar */}
       <View style={s.navBar}>
         <TouchableOpacity onPress={() => navigation.goBack()} style={{ padding: 4 }}>
-          <Text style={s.backArrow}>←</Text>
+          <ChevronLeft size={22} color="#64748B" />
         </TouchableOpacity>
         <View style={{ flex: 1 }}>
           <Text style={s.navTitle}>{typeLabel}</Text>
           <Text style={s.navSub}>{doc.document_number}</Text>
         </View>
-        <TouchableOpacity onPress={handleShare} style={s.navAction}>
-          <Text style={{ fontSize: 16 }}>↗</Text>
+        <TouchableOpacity onPress={handleEdit} style={s.navAction}>
+          <SquarePen size={16} color="#64748B" />
+        </TouchableOpacity>
+        <TouchableOpacity onPress={handleSharePdf} style={s.navAction} disabled={pdfBusy}>
+          {pdfBusy ? (
+            <ActivityIndicator size="small" color="#64748B" />
+          ) : (
+            <Share2 size={16} color="#64748B" />
+          )}
         </TouchableOpacity>
         <TouchableOpacity onPress={handleDelete} style={s.navAction}>
-          <Text style={{ fontSize: 16 }}>🗑</Text>
+          <Trash2 size={16} color="#64748B" />
         </TouchableOpacity>
       </View>
 
@@ -160,7 +185,7 @@ export default function DocumentDetailScreen({ navigation, route }: Props) {
             <View style={[s.badge, { backgroundColor: sc.bg }]}>
               <Text style={[s.badgeText, { color: sc.text }]}>{sc.label}</Text>
             </View>
-            <Text style={[s.totalText, { color: accent }]}>{formatAmt(doc.total_amount)}</Text>
+            <Text style={[s.totalText, { color: accent }]}>{fmt(doc.total_amount)}</Text>
           </View>
         </View>
 
@@ -188,6 +213,7 @@ export default function DocumentDetailScreen({ navigation, route }: Props) {
               {recipient.email && <DetailRow label="Email" value={recipient.email} />}
               {(recipient as any).phone && <DetailRow label="Phone" value={(recipient as any).phone} />}
               {(recipient as any).address && <DetailRow label="Address" value={(recipient as any).address} />}
+              {(recipient.tax_id) && <DetailRow label="Tax ID" value={recipient.tax_id} />}
             </>
           )}
 
@@ -215,26 +241,26 @@ export default function DocumentDetailScreen({ navigation, route }: Props) {
                   <View style={{ flex: 1 }}>
                     <Text style={s.itemDesc}>{li.description}</Text>
                     <Text style={s.dimText}>
-                      {li.quantity} {li.unit ? `${li.unit} ` : ''}× {formatAmt(li.unit_price ?? 0)}
+                      {formatUnitField(li.unit, li.quantity) || '—'} × {fmt(li.unit_price ?? 0)}
                     </Text>
                   </View>
-                  <Text style={s.itemTotal}>{formatAmt(li.total_price)}</Text>
+                  <Text style={s.itemTotal}>{fmt(li.total_price)}</Text>
                 </View>
               </View>
             ))
           )}
 
           <View style={[s.divider, { marginTop: 8 }]} />
-          <TotalRow label="Subtotal" value={formatAmt(doc.subtotal)} />
+          <TotalRow label="Subtotal" value={fmt(doc.subtotal)} />
           {!!doc.vat_amount && (
-            <TotalRow label={`VAT (${doc.vat_rate ?? 0}%)`} value={formatAmt(doc.vat_amount)} />
+            <TotalRow label={`VAT (${doc.vat_rate ?? 0}%)`} value={fmt(doc.vat_amount)} />
           )}
           {!!doc.discount_amount && (
-            <TotalRow label="Discount" value={`-${formatAmt(doc.discount_amount)}`} />
+            <TotalRow label="Discount" value={`-${fmt(doc.discount_amount)}`} />
           )}
           <View style={{ flexDirection: 'row', justifyContent: 'space-between', marginTop: 6 }}>
             <Text style={s.totalLabel}>Total</Text>
-            <Text style={[s.totalLabel, { color: accent }]}>{formatAmt(doc.total_amount)}</Text>
+            <Text style={[s.totalLabel, { color: accent }]}>{fmt(doc.total_amount)}</Text>
           </View>
         </View>
 
@@ -245,6 +271,7 @@ export default function DocumentDetailScreen({ navigation, route }: Props) {
             <DetailRow label="Bank" value={bank.bank_name} />
             <DetailRow label="Account name" value={bank.account_name} />
             <DetailRow label="Account number" value={bank.account_number} />
+            {bank.sort_code && <DetailRow label="Sort code" value={bank.sort_code} />}
           </View>
         )}
 
@@ -256,13 +283,33 @@ export default function DocumentDetailScreen({ navigation, route }: Props) {
           </View>
         )}
 
+        {doc.terms && (
+          <View style={s.card}>
+            <Text style={s.cardTitle}>Terms & conditions</Text>
+            <Text style={s.notesText}>{doc.terms}</Text>
+          </View>
+        )}
+
         {/* Actions */}
         <View style={s.actionsCard}>
-          <TouchableOpacity style={s.actionRow} onPress={handleShare}>
+          <TouchableOpacity style={s.actionRow} onPress={handleEdit}>
             <View style={[s.actionIcon, { backgroundColor: '#EEF2FF' }]}>
-              <Text style={{ fontSize: 16 }}>↗</Text>
+              <SquarePen size={16} color="#4F46E5" />
             </View>
-            <Text style={s.actionLabel}>Share document</Text>
+            <Text style={s.actionLabel}>Edit document</Text>
+            <Text style={s.chevron}>›</Text>
+          </TouchableOpacity>
+
+          <View style={s.divider} />
+          <TouchableOpacity style={s.actionRow} onPress={handleSharePdf} disabled={pdfBusy}>
+            <View style={[s.actionIcon, { backgroundColor: '#EEF2FF' }]}>
+              {pdfBusy ? (
+                <ActivityIndicator size="small" color="#4F46E5" />
+              ) : (
+                <Share2 size={16} color="#4F46E5" />
+              )}
+            </View>
+            <Text style={s.actionLabel}>Share PDF</Text>
             <Text style={s.chevron}>›</Text>
           </TouchableOpacity>
 
@@ -271,15 +318,28 @@ export default function DocumentDetailScreen({ navigation, route }: Props) {
               <View style={s.divider} />
               <TouchableOpacity
                 style={s.actionRow}
-                onPress={() => (rootNav as any).navigate('CreateFlow', {
-                  screen: 'MarkPaidConfirm',
-                  params: { documentId },
-                })}
+                onPress={() => navigateToCreateFlow(rootNav, 'MarkPaidConfirm', { documentId })}
               >
                 <View style={[s.actionIcon, { backgroundColor: '#D1FAE5' }]}>
-                  <Text style={{ fontSize: 16 }}>✅</Text>
+                  <CircleCheckBig size={16} color="#065F46" />
                 </View>
                 <Text style={[s.actionLabel, { color: '#065F46' }]}>Mark as paid</Text>
+                <Text style={s.chevron}>›</Text>
+              </TouchableOpacity>
+            </>
+          )}
+
+          {canViewInvoice && (
+            <>
+              <View style={s.divider} />
+              <TouchableOpacity
+                style={s.actionRow}
+                onPress={() => navigation.push('DocumentDetail', { documentId: childInvoiceId! })}
+              >
+                <View style={[s.actionIcon, { backgroundColor: '#EEF2FF' }]}>
+                  <Eye size={16} color="#4F46E5" />
+                </View>
+                <Text style={[s.actionLabel, { color: '#4F46E5' }]}>View invoice</Text>
                 <Text style={s.chevron}>›</Text>
               </TouchableOpacity>
             </>
@@ -293,9 +353,25 @@ export default function DocumentDetailScreen({ navigation, route }: Props) {
                 onPress={() => navigateToCreate('invoice', documentId)}
               >
                 <View style={[s.actionIcon, { backgroundColor: '#EEF2FF' }]}>
-                  <Text style={{ fontSize: 16 }}>🧾</Text>
+                  <FileText size={16} color="#4F46E5" />
                 </View>
                 <Text style={[s.actionLabel, { color: '#4F46E5' }]}>Convert to invoice</Text>
+                <Text style={s.chevron}>›</Text>
+              </TouchableOpacity>
+            </>
+          )}
+
+          {canViewReceipt && (
+            <>
+              <View style={s.divider} />
+              <TouchableOpacity
+                style={s.actionRow}
+                onPress={() => navigation.push('DocumentDetail', { documentId: childReceiptId! })}
+              >
+                <View style={[s.actionIcon, { backgroundColor: '#D1FAE5' }]}>
+                  <Eye size={16} color="#10B981" />
+                </View>
+                <Text style={[s.actionLabel, { color: '#10B981' }]}>View receipt</Text>
                 <Text style={s.chevron}>›</Text>
               </TouchableOpacity>
             </>
@@ -309,7 +385,7 @@ export default function DocumentDetailScreen({ navigation, route }: Props) {
                 onPress={() => navigateToCreate('receipt', documentId)}
               >
                 <View style={[s.actionIcon, { backgroundColor: '#D1FAE5' }]}>
-                  <Text style={{ fontSize: 16 }}>✅</Text>
+                  <Image source={receiptIcon} style={s.actionIconImage} resizeMode="contain" />
                 </View>
                 <Text style={[s.actionLabel, { color: '#10B981' }]}>Issue receipt</Text>
                 <Text style={s.chevron}>›</Text>
@@ -320,7 +396,7 @@ export default function DocumentDetailScreen({ navigation, route }: Props) {
           <View style={s.divider} />
           <TouchableOpacity style={s.actionRow} onPress={handleDelete}>
             <View style={[s.actionIcon, { backgroundColor: '#FEE2E2' }]}>
-              <Text style={{ fontSize: 16 }}>🗑</Text>
+              <Trash2 size={16} color="#DC2626" />
             </View>
             <Text style={[s.actionLabel, { color: '#DC2626' }]}>Delete document</Text>
             <Text style={s.chevron}>›</Text>
@@ -363,7 +439,6 @@ const s = StyleSheet.create({
     borderBottomColor: '#E2E8F0',
     gap: 10,
   },
-  backArrow: { fontSize: 22, color: '#64748B' },
   navTitle: { fontSize: 14, fontWeight: '700', color: '#0F172A' },
   navSub: { fontSize: 11, color: '#64748B' },
   navAction: { padding: 6 },
@@ -421,6 +496,7 @@ const s = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
   },
+  actionIconImage: { width: 18, height: 18 },
   actionLabel: { flex: 1, fontSize: 14, fontWeight: '500', color: '#0F172A' },
   chevron: { fontSize: 18, color: '#CBD5E1' },
 })

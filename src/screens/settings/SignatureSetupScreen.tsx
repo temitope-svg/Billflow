@@ -21,6 +21,7 @@ import { uploadSignature, deleteFile } from '../../services/storage'
 import { showAlert } from '../../components/AppAlert'
 import { dataUrlToArrayBuffer } from '../../utils/base64'
 import { SignatureType, UserProfile } from '../../types/database'
+import Loader from '../../components/Loader'
 
 type Props = {
   navigation: NativeStackNavigationProp<SettingsStackParams, 'SignatureSetup'>
@@ -126,7 +127,7 @@ export default function SignatureSetupScreen({ navigation }: Props) {
     return (
       <SafeAreaView style={s.safe}>
         <NavBar title="Signature" onBack={() => navigation.goBack()} />
-        <ActivityIndicator color="#4F46E5" style={{ flex: 1 }} />
+        <Loader style={{ flex: 1 }} />
       </SafeAreaView>
     )
   }

@@ -8,13 +8,16 @@ import {
   KeyboardAvoidingView,
   Platform,
   Alert,
-  Image,
 } from 'react-native'
 import { SafeAreaView } from 'react-native-safe-area-context'
 import { NativeStackNavigationProp } from '@react-navigation/native-stack'
+import { Check } from 'lucide-react-native'
 import { AuthStackParams } from '../../navigation/types'
 import { supabase } from '../../lib/supabase'
 import AuthInput from '../../components/auth/AuthInput'
+import GoogleSignInButton from '../../components/auth/GoogleSignInButton'
+import { useGoogleSignIn } from '../../hooks/useGoogleSignIn'
+import { AUTH_REDIRECT_URL } from '../../constants/deepLinking'
 
 type Props = {
   navigation: NativeStackNavigationProp<AuthStackParams, 'Register'>
@@ -28,6 +31,7 @@ export default function RegisterScreen({ navigation }: Props) {
   const [agreed, setAgreed] = useState(false)
   const [loading, setLoading] = useState(false)
   const [errors, setErrors] = useState<{ name?: string; email?: string; password?: string; confirmPassword?: string; terms?: string }>({})
+  const { signIn: signInWithGoogle, loading: googleLoading } = useGoogleSignIn()
 
   const validate = () => {
     const e: typeof errors = {}
@@ -48,7 +52,10 @@ export default function RegisterScreen({ navigation }: Props) {
     const { error } = await supabase.auth.signUp({
       email: email.trim(),
       password,
-      options: { data: { full_name: name.trim() } },
+      options: {
+        data: { full_name: name.trim() },
+        emailRedirectTo: AUTH_REDIRECT_URL,
+      },
     })
     setLoading(false)
     if (error) {
@@ -104,18 +111,21 @@ export default function RegisterScreen({ navigation }: Props) {
 
           <TouchableOpacity style={styles.termsRow} onPress={() => setAgreed(!agreed)} activeOpacity={0.7}>
             <View style={[styles.checkbox, agreed && styles.checkboxActive]}>
-              {agreed && <Text style={styles.checkmark}>✓</Text>}
+              {agreed && <Check size={12} color="#FFFFFF" strokeWidth={3} />}
             </View>
             <Text style={styles.termsText}>
-              I agree to the <Text style={styles.link}>Terms</Text> and <Text style={styles.link}>Privacy Policy</Text>
+              I agree to the{' '}
+              <Text style={styles.link} onPress={() => navigation.navigate('Terms')}>Terms</Text>
+              {' '}and{' '}
+              <Text style={styles.link} onPress={() => navigation.navigate('Privacy')}>Privacy Policy</Text>
             </Text>
           </TouchableOpacity>
           {errors.terms && <Text style={styles.fieldError}>{errors.terms}</Text>}
 
           <TouchableOpacity
-            style={[styles.primary, loading && styles.primaryDisabled]}
+            style={[styles.primary, (loading || googleLoading) && styles.primaryDisabled]}
             onPress={handleRegister}
-            disabled={loading}
+            disabled={loading || googleLoading}
           >
             <Text style={styles.primaryText}>{loading ? 'Creating account…' : 'Create account'}</Text>
           </TouchableOpacity>
@@ -126,10 +136,11 @@ export default function RegisterScreen({ navigation }: Props) {
             <View style={styles.dividerLine} />
           </View>
 
-          <TouchableOpacity style={styles.outline}>
-            <GoogleG />
-            <Text style={styles.outlineText}>Continue with Google</Text>
-          </TouchableOpacity>
+          <GoogleSignInButton
+            onPress={signInWithGoogle}
+            loading={googleLoading}
+            disabled={loading}
+          />
 
           <TouchableOpacity onPress={() => navigation.navigate('Login')}>
             <Text style={styles.loginLink}>
@@ -140,10 +151,6 @@ export default function RegisterScreen({ navigation }: Props) {
       </KeyboardAvoidingView>
     </SafeAreaView>
   )
-}
-
-function GoogleG() {
-  return <Image source={require('../../assets/Google.png')} style={{ width: 18, height: 18, marginRight: 8 }} resizeMode="contain" />
 }
 
 const styles = StyleSheet.create({
@@ -164,7 +171,6 @@ const styles = StyleSheet.create({
     marginTop: 1,
   },
   checkboxActive: { backgroundColor: '#4F46E5', borderColor: '#4F46E5' },
-  checkmark: { color: '#FFFFFF', fontSize: 11, fontWeight: '700' },
   termsText: { flex: 1, fontSize: 13, color: '#64748B', lineHeight: 20 },
   link: { color: '#4F46E5', fontWeight: '500' },
   fieldError: { fontSize: 12, color: '#EF4444', marginBottom: 10, marginTop: -2 },
@@ -182,16 +188,5 @@ const styles = StyleSheet.create({
   divider: { flexDirection: 'row', alignItems: 'center', gap: 12, marginVertical: 16 },
   dividerLine: { flex: 1, height: 1, backgroundColor: '#E2E8F0' },
   dividerText: { fontSize: 13, color: '#94A3B8' },
-  outline: {
-    borderWidth: 1.5,
-    borderColor: '#E2E8F0',
-    borderRadius: 12,
-    height: 50,
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
-    marginBottom: 16,
-  },
-  outlineText: { fontSize: 15, fontWeight: '500', color: '#0F172A' },
   loginLink: { fontSize: 13, color: '#64748B', textAlign: 'center', paddingBottom: 8 },
 })

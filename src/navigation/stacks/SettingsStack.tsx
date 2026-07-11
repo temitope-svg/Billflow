@@ -7,6 +7,8 @@ import SignatureSetupScreen from '../../screens/settings/SignatureSetupScreen'
 import PreferencesScreen from '../../screens/settings/PreferencesScreen'
 import AccountSettingsScreen from '../../screens/settings/AccountSettingsScreen'
 import TemplateManagerScreen from '../../screens/settings/TemplateManagerScreen'
+import TermsScreen from '../../screens/auth/TermsScreen'
+import PrivacyScreen from '../../screens/auth/PrivacyScreen'
 
 const Stack = createNativeStackNavigator<SettingsStackParams>()
 
@@ -19,6 +21,8 @@ export default function SettingsStack() {
       <Stack.Screen name="Preferences" component={PreferencesScreen} />
       <Stack.Screen name="AccountSettings" component={AccountSettingsScreen} />
       <Stack.Screen name="TemplateManager" component={TemplateManagerScreen} />
+      <Stack.Screen name="Terms" component={TermsScreen} />
+      <Stack.Screen name="Privacy" component={PrivacyScreen} />
     </Stack.Navigator>
   )
 }

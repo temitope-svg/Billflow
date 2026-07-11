@@ -1,21 +1,28 @@
-import React, { useEffect, useState } from 'react'
+import React, { useState } from 'react'
 import {
   View,
   Text,
-  ScrollView,
   TouchableOpacity,
   StyleSheet,
   ActivityIndicator,
-  Alert,
   Switch,
-  Platform,
+  Dimensions,
 } from 'react-native'
 import { SafeAreaView } from 'react-native-safe-area-context'
+import { WebView } from 'react-native-webview'
 import { NativeStackNavigationProp } from '@react-navigation/native-stack'
-import { RouteProp } from '@react-navigation/native'
+import { RouteProp, useFocusEffect } from '@react-navigation/native'
+import { ChevronLeft, SquarePen, FileWarning } from 'lucide-react-native'
 import { CreateStackParams } from '../../navigation/types'
 import { getDocumentWithDetails, updateDocument } from '../../services/documents'
+import { buildDocumentHtml } from '../../services/pdfGenerator'
+import { showAlert } from '../../components/AppAlert'
 import { DocumentType, DocumentWithDetails } from '../../types/database'
+import Loader from '../../components/Loader'
+import { useDateFormat } from '../../hooks/useDateFormat'
+import { useAuth } from '../../hooks/useAuth'
+import { enrichDocWithProfileLogo } from '../../utils/documentLogo'
+import { SUPABASE_URL } from '../../config/env'
 
 type Props = {
   navigation: NativeStackNavigationProp<CreateStackParams, 'DocumentPreview'>
@@ -28,44 +35,53 @@ const TYPE_COLOR: Record<DocumentType, string> = {
   receipt:  '#10B981',
 }
 
-const TYPE_FAINT: Record<DocumentType, string> = {
-  estimate: '#FFFBEB',
-  invoice:  '#EEF2FF',
-  receipt:  '#ECFDF5',
-}
+// A4 at 96dpi (210mm) — the fixed width every pdf-template's HTML is authored
+// against. We render it at that intrinsic size and let the WebView's own
+// viewport zoom scale it down to fit the card, so what you see here is
+// pixel-for-pixel the same layout as the exported PDF, not an approximation.
+const PAGE_WIDTH_PX = 794
 
-const TYPE_LABEL: Record<DocumentType, string> = {
-  estimate: 'ESTIMATE',
-  invoice:  'INVOICE',
-  receipt:  'RECEIPT PAYMENT',
+const withScaledViewport = (html: string, scale: number) => {
+  const meta = `<meta name="viewport" content="width=${PAGE_WIDTH_PX}, initial-scale=${scale}, maximum-scale=${scale}, minimum-scale=${scale}, user-scalable=no">`
+  return html.replace('<meta charset="utf-8">', `<meta charset="utf-8">${meta}`)
 }
-
-const formatDate = (iso: string | null) => {
-  if (!iso) return '—'
-  const d = new Date(iso)
-  const months = ['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec']
-  return `${months[d.getMonth()]} ${d.getDate()}, ${d.getFullYear()}`
-}
-
-const formatAmt = (n: number) =>
-  `₦${n.toLocaleString('en-NG', { minimumFractionDigits: 0, maximumFractionDigits: 2 })}`
 
 export default function DocumentPreviewScreen({ navigation, route }: Props) {
   const { documentId } = route.params
+  const { user } = useAuth()
+  const { dateFormat } = useDateFormat()
   const [doc, setDoc] = useState<DocumentWithDetails | null>(null)
   const [loading, setLoading] = useState(true)
   const [sigOn, setSigOn] = useState(false)
   const [saving, setSaving] = useState(false)
 
-  useEffect(() => {
-    getDocumentWithDetails(documentId).then(({ data }) => {
-      if (data) {
-        setDoc(data as unknown as DocumentWithDetails)
-        setSigOn((data as any).use_signature ?? false)
+  // Runs on mount and every time this screen regains focus, so picking a new
+  // template on the Template Picker screen (which just persists template_id
+  // and navigates back) is reflected here without a separate mount-only effect.
+  useFocusEffect(
+    React.useCallback(() => {
+      let cancelled = false
+      const load = async () => {
+        const { data } = await getDocumentWithDetails(documentId)
+        if (!data || cancelled) {
+          if (!cancelled) setLoading(false)
+          return
+        }
+        let loaded = data as unknown as DocumentWithDetails
+        if (user) {
+          loaded = await enrichDocWithProfileLogo(loaded, user.id)
+        }
+        if (!cancelled) {
+          setDoc(loaded)
+          setSigOn((data as any).use_signature ?? false)
+          setLoading(false)
+        }
       }
-      setLoading(false)
-    })
-  }, [documentId])
+      setLoading(true)
+      load()
+      return () => { cancelled = true }
+    }, [documentId, user])
+  )
 
   const handleSigToggle = async (value: boolean) => {
     setSigOn(value)
@@ -75,188 +91,77 @@ export default function DocumentPreviewScreen({ navigation, route }: Props) {
   const handleSaveAndContinue = async () => {
     if (!doc) return
     setSaving(true)
-    const { error } = await updateDocument(documentId, { status: 'sent' })
+    const nextStatus = doc.document_type === 'receipt' ? 'issued' : 'sent'
+    const { error } = await updateDocument(documentId, { status: nextStatus })
     setSaving(false)
-    if (error) { Alert.alert('Error', error.message); return }
+    if (error) { showAlert('Error', error.message); return }
     navigation.navigate('DocumentSaved', { documentId, documentType: doc.document_type })
   }
 
   if (loading || !doc) {
     return (
       <SafeAreaView style={s.safe}>
-        <ActivityIndicator color="#4F46E5" style={{ flex: 1 }} />
+        <Loader style={{ flex: 1 }} />
       </SafeAreaView>
     )
   }
 
   const accent = TYPE_COLOR[doc.document_type]
-  const faint = TYPE_FAINT[doc.document_type]
-  const typeLabel = TYPE_LABEL[doc.document_type]
-  const sender = doc.sender
   const recipient = doc.recipient
-  const items = doc.line_items ?? []
-  const bank = doc.bank_details
-
   const subtitleText = `${doc.document_number} · ${recipient?.name ?? '—'}`
+
+  const cardWidth = Dimensions.get('window').width - 24
+  const scale = cardWidth / PAGE_WIDTH_PX
+  // Reflects the live Signature toggle immediately, without waiting on the
+  // background updateDocument() call or a refetch.
+  const rawHtml = buildDocumentHtml({ ...doc, use_signature: sigOn }, dateFormat)
+  const previewHtml = rawHtml ? withScaledViewport(rawHtml, scale) : null
+
+  const goToTemplatePicker = () => navigation.navigate('TemplatePicker', {
+    documentType: doc.document_type,
+    documentId: doc.id,
+    currentTemplateId: doc.template_id ?? undefined,
+  })
 
   return (
     <SafeAreaView style={s.safe} edges={['top']}>
       {/* Nav bar */}
       <View style={s.navBar}>
         <TouchableOpacity onPress={() => navigation.goBack()} style={{ padding: 4 }}>
-          <Text style={s.backArrow}>←</Text>
+          <ChevronLeft size={22} color="#64748B" />
         </TouchableOpacity>
         <View style={{ flex: 1 }}>
           <Text style={s.navTitle}>Preview</Text>
           <Text style={s.navSub} numberOfLines={1}>{subtitleText}</Text>
         </View>
-        <TouchableOpacity onPress={() => navigation.goBack()}>
-          <Text style={[s.editLink, { color: accent }]}>Edit ✎</Text>
+        <TouchableOpacity onPress={() => navigation.goBack()} style={s.editLinkRow}>
+          <Text style={[s.editLink, { color: accent }]}>Edit</Text>
+          <SquarePen size={14} color={accent} />
         </TouchableOpacity>
       </View>
 
-      <ScrollView style={{ flex: 1, backgroundColor: '#F8FAFC' }} contentContainerStyle={{ padding: 12 }} showsVerticalScrollIndicator={false}>
-        {/* Document card */}
-        <View style={s.docCard}>
-          {/* Header */}
-          {doc.document_type === 'receipt' ? (
-            <View style={[s.receiptHeader, { backgroundColor: faint }]}>
-              <View style={[s.receiptCheck, { backgroundColor: accent }]}>
-                <Text style={{ color: '#fff', fontSize: 14 }}>✓</Text>
-              </View>
-              <View style={{ flex: 1 }}>
-                <Text style={[s.receiptHeaderTitle, { color: accent === '#10B981' ? '#065F46' : accent }]}>Payment received</Text>
-                <Text style={s.docNum}>{doc.document_number}</Text>
-              </View>
-              <View style={{ alignItems: 'flex-end' }}>
-                <Text style={[s.totalBig, { color: accent }]}>{formatAmt(doc.total_amount)}</Text>
-                <Text style={s.dimText}>{formatDate(doc.issue_date)}</Text>
-              </View>
-            </View>
-          ) : (
-            <View style={s.docHeader}>
-              <View>
-                <View style={[s.logoSquare, { backgroundColor: accent }]} />
-                <Text style={s.senderName}>{sender?.business_name ?? 'Your Business'}</Text>
-                <Text style={s.dimText}>{sender?.address ?? ''}</Text>
-              </View>
-              <View style={{ alignItems: 'flex-end' }}>
-                <Text style={[s.typeLabel, { color: accent }]}>{typeLabel}</Text>
-                <Text style={s.docNum}>{doc.document_number}</Text>
-                <Text style={s.dimText}>{formatDate(doc.issue_date)}</Text>
-              </View>
-            </View>
-          )}
-
-          <View style={s.cardDivider} />
-
-          {/* Bill to / From-To */}
-          {doc.document_type === 'receipt' ? (
-            <View style={s.billRow}>
-              <View>
-                <Text style={s.dimLabel}>From</Text>
-                <Text style={s.clientName}>{sender?.business_name ?? '—'}</Text>
-              </View>
-              <View style={{ alignItems: 'flex-end' }}>
-                <Text style={s.dimLabel}>To</Text>
-                <Text style={s.clientName}>{recipient?.name ?? '—'}</Text>
-              </View>
-            </View>
-          ) : (
-            <View style={s.billRow}>
-              <View style={{ flex: 1 }}>
-                <Text style={s.dimLabel}>Bill to</Text>
-                <Text style={s.clientName}>{recipient?.name ?? '—'}</Text>
-                <Text style={s.dimText}>{recipient?.email ?? ''}</Text>
-              </View>
-              {doc.due_date && (
-                <View style={{ alignItems: 'flex-end' }}>
-                  <Text style={s.dimLabel}>{doc.document_type === 'estimate' ? 'Valid until' : 'Due date'}</Text>
-                  <Text style={s.clientName}>{formatDate(doc.due_date ?? doc.valid_until)}</Text>
-                </View>
-              )}
-            </View>
-          )}
-
-          <View style={s.cardDivider} />
-
-          {/* Line items */}
-          <View style={s.itemsHeader}>
-            <Text style={[s.itemCol, { flex: 1 }]}>Item</Text>
-            <Text style={s.itemCol}>Qty</Text>
-            <Text style={[s.itemCol, { textAlign: 'right', minWidth: 60 }]}>Total</Text>
+      <View style={s.pageArea}>
+        {previewHtml ? (
+          <View style={[s.paperCard, { width: cardWidth }]}>
+            <WebView
+              source={{ html: previewHtml, baseUrl: SUPABASE_URL }}
+              style={{ flex: 1 }}
+              originWhitelist={['*']}
+              scrollEnabled
+              mixedContentMode="always"
+            />
           </View>
-          {items.map(li => (
-            <View key={li.id} style={s.itemRow}>
-              <Text style={[s.itemCell, { flex: 1 }]} numberOfLines={1}>{li.description}</Text>
-              <Text style={s.itemCell}>{li.quantity}{li.unit ? ` ${li.unit}` : ''}</Text>
-              <Text style={[s.itemCell, { textAlign: 'right', minWidth: 60 }]}>{formatAmt(li.total_price)}</Text>
-            </View>
-          ))}
-
-          <View style={s.cardDivider} />
-
-          {/* Totals */}
-          <View style={s.totalsBlock}>
-            <TotalRow label="Subtotal" value={formatAmt(doc.subtotal)} />
-            {doc.vat_amount ? <TotalRow label={`VAT (${doc.vat_rate ?? 0}%)`} value={formatAmt(doc.vat_amount)} /> : null}
-            {doc.discount_amount ? <TotalRow label="Discount" value={`-${formatAmt(doc.discount_amount)}`} /> : null}
-            <View style={{ flexDirection: 'row', justifyContent: 'space-between', marginTop: 4 }}>
-              <Text style={s.totalLabel}>{doc.document_type === 'receipt' ? 'Total paid' : 'Total'}</Text>
-              <Text style={[s.totalLabel, { color: accent }]}>{formatAmt(doc.total_amount)}</Text>
-            </View>
-          </View>
-
-          {/* Payment method (receipt) */}
-          {doc.document_type === 'receipt' && doc.payment_method && (
-            <>
-              <View style={s.cardDivider} />
-              <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
-                <View style={[s.methodTag, { backgroundColor: faint }]}>
-                  <Text style={[s.methodTagText, { color: accent === '#10B981' ? '#065F46' : accent }]}>{doc.payment_method}</Text>
-                </View>
-                {doc.payment_reference && <Text style={s.dimText}>Ref: {doc.payment_reference}</Text>}
-              </View>
-            </>
-          )}
-
-          {/* Bank details (invoice) */}
-          {bank && (
-            <>
-              <View style={s.cardDivider} />
-              <Text style={s.dimLabel}>Bank details</Text>
-              <Text style={s.clientName}>{bank.bank_name} · {bank.account_name}</Text>
-              <Text style={s.dimText}>{bank.account_number}</Text>
-            </>
-          )}
-
-          {/* Signature block */}
-          {sigOn && (
-            <>
-              <View style={s.cardDivider} />
-              <View style={s.sigBlock}>
-                <Text style={s.dimLabel}>Authorised signature</Text>
-                <Text style={[s.sigCursive, { color: accent }]}>
-                  {sender?.business_name?.split(' ')[0] ?? 'Signature'}
-                </Text>
-                <View style={s.sigLine} />
-                <Text style={s.dimLabel}>Client signature</Text>
-                <View style={s.sigBlank} />
-                <View style={s.sigLine} />
-              </View>
-            </>
-          )}
-        </View>
-
-        {/* Notes */}
-        {doc.notes && (
-          <View style={s.notesBox}>
-            <Text style={s.dimText}>{doc.notes}</Text>
+        ) : (
+          <View style={s.missingTemplate}>
+            <FileWarning size={28} color="#94A3B8" />
+            <Text style={s.missingTemplateTitle}>No template assigned</Text>
+            <Text style={s.missingTemplateSub}>Pick a template to see how this document will look</Text>
+            <TouchableOpacity style={[s.missingTemplateBtn, { backgroundColor: accent }]} onPress={goToTemplatePicker}>
+              <Text style={s.missingTemplateBtnText}>Choose a template</Text>
+            </TouchableOpacity>
           </View>
         )}
-
-        <View style={{ height: 100 }} />
-      </ScrollView>
+      </View>
 
       {/* Toolbar */}
       <View style={s.toolbar}>
@@ -272,7 +177,7 @@ export default function DocumentPreviewScreen({ navigation, route }: Props) {
           <Text style={[s.toolLabel, { color: sigOn ? accent : '#94A3B8' }]}>{sigOn ? 'On' : 'Off'}</Text>
         </View>
         <View style={s.toolDivider} />
-        <TouchableOpacity style={s.toolItem} onPress={() => navigation.goBack()}>
+        <TouchableOpacity style={s.toolItem} onPress={goToTemplatePicker}>
           <Text style={s.toolLabel}>Template</Text>
         </TouchableOpacity>
       </View>
@@ -289,15 +194,6 @@ export default function DocumentPreviewScreen({ navigation, route }: Props) {
   )
 }
 
-function TotalRow({ label, value }: { label: string; value: string }) {
-  return (
-    <View style={{ flexDirection: 'row', justifyContent: 'space-between', marginBottom: 2 }}>
-      <Text style={s.dimLabel}>{label}</Text>
-      <Text style={s.bodyText}>{value}</Text>
-    </View>
-  )
-}
-
 const s = StyleSheet.create({
   safe: { flex: 1, backgroundColor: '#F8FAFC' },
   navBar: {
@@ -310,53 +206,36 @@ const s = StyleSheet.create({
     borderBottomColor: '#E2E8F0',
     gap: 10,
   },
-  backArrow: { fontSize: 22, color: '#64748B' },
   navTitle: { fontSize: 14, fontWeight: '700', color: '#0F172A' },
   navSub: { fontSize: 11, color: '#64748B' },
+  editLinkRow: { flexDirection: 'row', alignItems: 'center', gap: 4 },
   editLink: { fontSize: 13, fontWeight: '600' },
-  docCard: {
+  pageArea: { flex: 1, padding: 12, alignItems: 'center' },
+  paperCard: {
+    flex: 1,
     backgroundColor: '#FFFFFF',
     borderRadius: 12,
     borderWidth: 1,
     borderColor: '#E2E8F0',
-    padding: 14,
-    gap: 6,
+    overflow: 'hidden',
   },
-  docHeader: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'flex-start' },
-  logoSquare: { width: 22, height: 22, borderRadius: 5, marginBottom: 4 },
-  senderName: { fontSize: 11, fontWeight: '600', color: '#0F172A' },
-  typeLabel: { fontSize: 11, fontWeight: '700' },
-  docNum: { fontSize: 9, color: '#64748B', marginTop: 1 },
-  dimText: { fontSize: 9, color: '#64748B' },
-  dimLabel: { fontSize: 9, color: '#64748B', marginBottom: 2 },
-  clientName: { fontSize: 11, fontWeight: '600', color: '#0F172A' },
-  receiptHeader: { flexDirection: 'row', alignItems: 'center', gap: 10, padding: 10, borderRadius: 8 },
-  receiptCheck: { width: 28, height: 28, borderRadius: 14, alignItems: 'center', justifyContent: 'center' },
-  receiptHeaderTitle: { fontSize: 11, fontWeight: '700' },
-  totalBig: { fontSize: 13, fontWeight: '700' },
-  billRow: { flexDirection: 'row', justifyContent: 'space-between' },
-  cardDivider: { height: 1, backgroundColor: '#E2E8F0', marginVertical: 6 },
-  itemsHeader: { flexDirection: 'row', gap: 6, marginBottom: 4 },
-  itemRow: { flexDirection: 'row', gap: 6, marginBottom: 3 },
-  itemCol: { fontSize: 9, color: '#64748B', fontWeight: '600' },
-  itemCell: { fontSize: 10, color: '#0F172A' },
-  totalsBlock: { gap: 2 },
-  totalLabel: { fontSize: 12, fontWeight: '700', color: '#0F172A' },
-  bodyText: { fontSize: 11, color: '#0F172A' },
-  methodTag: { paddingHorizontal: 10, paddingVertical: 3, borderRadius: 20 },
-  methodTagText: { fontSize: 10, fontWeight: '600' },
-  sigBlock: { gap: 4 },
-  sigCursive: { fontSize: 18, fontStyle: 'italic', fontFamily: Platform.OS === 'ios' ? 'Georgia' : 'serif' },
-  sigLine: { height: 1, backgroundColor: '#E2E8F0', marginVertical: 4 },
-  sigBlank: { height: 18 },
-  notesBox: {
-    backgroundColor: '#F8FAFC',
-    borderRadius: 10,
+  missingTemplate: {
+    flex: 1,
+    width: '100%',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 6,
+    backgroundColor: '#FFFFFF',
+    borderRadius: 12,
     borderWidth: 1,
     borderColor: '#E2E8F0',
-    padding: 12,
-    marginTop: 10,
+    borderStyle: 'dashed',
+    padding: 24,
   },
+  missingTemplateTitle: { fontSize: 14, fontWeight: '600', color: '#0F172A', marginTop: 4 },
+  missingTemplateSub: { fontSize: 12, color: '#94A3B8', textAlign: 'center', marginBottom: 8 },
+  missingTemplateBtn: { paddingHorizontal: 18, paddingVertical: 10, borderRadius: 10 },
+  missingTemplateBtnText: { fontSize: 13, fontWeight: '600', color: '#FFFFFF' },
   toolbar: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -386,4 +265,3 @@ const s = StyleSheet.create({
   },
   ctaBtnText: { fontSize: 16, fontWeight: '600', color: '#FFFFFF' },
 })
-

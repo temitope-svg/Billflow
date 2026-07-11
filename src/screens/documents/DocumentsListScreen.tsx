@@ -1,20 +1,31 @@
-import React, { useCallback, useEffect, useState } from 'react'
+import React, { useCallback, useEffect, useRef, useState } from 'react'
 import {
   View,
   Text,
+  Image,
   FlatList,
   TouchableOpacity,
   StyleSheet,
   TextInput,
   RefreshControl,
-  ActivityIndicator,
 } from 'react-native'
 import { SafeAreaView } from 'react-native-safe-area-context'
 import { NativeStackNavigationProp } from '@react-navigation/native-stack'
+import { Search, X, FileText, ClipboardList, LucideIcon } from 'lucide-react-native'
 import { DocumentsStackParams } from '../../navigation/types'
 import { useAuth } from '../../hooks/useAuth'
 import { getDocuments } from '../../services/documents'
+import { symbolFor } from '../../constants/currencies'
 import { DocumentType } from '../../types/database'
+import Loader from '../../components/Loader'
+import { getStatusBadge } from '../../utils/documentStatus'
+import { useDateFormat } from '../../hooks/useDateFormat'
+
+const PAGE_SIZE = 10
+// When searching, results must be found across everything the user has, not
+// just the current page — so search runs its own wider, capped fetch instead
+// of filtering the paginated feed.
+const SEARCH_CAP = 200
 
 type Props = {
   navigation: NativeStackNavigationProp<DocumentsStackParams, 'DocumentsList'>
@@ -28,7 +39,9 @@ interface DocRow {
   document_type: DocumentType
   status: string
   total_amount: number
+  currency: string | null
   issue_date: string | null
+  due_date?: string | null
   recipient: { name: string } | null
 }
 
@@ -44,21 +57,12 @@ const TYPE_FAINT: Record<DocumentType, string> = {
   receipt:  '#D1FAE5',
 }
 
-const STATUS_CONFIG: Record<string, { bg: string; text: string; label: string }> = {
-  draft:     { bg: '#F1F5F9', text: '#64748B', label: 'Draft' },
-  sent:      { bg: '#EEF2FF', text: '#4F46E5', label: 'Sent' },
-  paid:      { bg: '#D1FAE5', text: '#065F46', label: 'Paid' },
-  overdue:   { bg: '#FEE2E2', text: '#991B1B', label: 'Overdue' },
-  cancelled: { bg: '#F1F5F9', text: '#94A3B8', label: 'Cancelled' },
-  accepted:  { bg: '#D1FAE5', text: '#065F46', label: 'Accepted' },
-  expired:   { bg: '#FEF3C7', text: '#92400E', label: 'Expired' },
-  issued:    { bg: '#D1FAE5', text: '#065F46', label: 'Issued' },
-}
+const receiptIcon = require('../../assets/receipt.jpeg')
 
-const TYPE_ICON: Record<DocumentType, string> = {
-  estimate: '📋',
-  invoice:  '🧾',
-  receipt:  '✅',
+const TYPE_ICON: Record<DocumentType, LucideIcon | null> = {
+  estimate: ClipboardList,
+  invoice:  FileText,
+  receipt:  null,
 }
 
 const FILTERS: { key: FilterType; label: string }[] = [
@@ -68,47 +72,86 @@ const FILTERS: { key: FilterType; label: string }[] = [
   { key: 'receipt',  label: 'Receipts' },
 ]
 
-const formatDate = (iso: string | null) => {
-  if (!iso) return ''
-  const d = new Date(iso)
-  const months = ['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec']
-  return `${months[d.getMonth()]} ${d.getDate()}`
-}
-
-const formatAmt = (n: number) =>
-  `₦${n.toLocaleString('en-NG', { minimumFractionDigits: 0, maximumFractionDigits: 0 })}`
+const formatAmt = (n: number, currency?: string | null) =>
+  `${symbolFor(currency)}${n.toLocaleString('en-NG', { minimumFractionDigits: 0, maximumFractionDigits: 0 })}`
 
 export default function DocumentsListScreen({ navigation }: Props) {
   const { user } = useAuth()
+  const { formatDate } = useDateFormat()
   const [filter, setFilter] = useState<FilterType>('all')
   const [search, setSearch] = useState('')
   const [docs, setDocs] = useState<DocRow[]>([])
   const [loading, setLoading] = useState(true)
+  const [loadingMore, setLoadingMore] = useState(false)
   const [refreshing, setRefreshing] = useState(false)
+  const [hasMore, setHasMore] = useState(true)
+  const pageRef = useRef(0)
 
-  const load = useCallback(async (isRefresh = false) => {
+  const [searchResults, setSearchResults] = useState<DocRow[] | null>(null)
+  const [searching, setSearching] = useState(false)
+
+  const loadPage = useCallback(async (pageIndex: number, replace: boolean) => {
     if (!user) return
-    if (isRefresh) setRefreshing(true)
     const typeFilter = filter === 'all' ? undefined : filter
-    const { data } = await getDocuments(user.id, { type: typeFilter })
-    setDocs((data as any[] ?? []) as DocRow[])
-    if (isRefresh) setRefreshing(false)
-    else setLoading(false)
+    const from = pageIndex * PAGE_SIZE
+    const to = from + PAGE_SIZE - 1
+    const { data } = await getDocuments(user.id, { type: typeFilter }, { from, to })
+    const rows = (data as any[] ?? []) as DocRow[]
+    setDocs(prev => (replace ? rows : [...prev, ...rows]))
+    setHasMore(rows.length === PAGE_SIZE)
+    pageRef.current = pageIndex
   }, [user, filter])
 
-  useEffect(() => { load() }, [load])
+  useEffect(() => {
+    setLoading(true)
+    loadPage(0, true).finally(() => setLoading(false))
+  }, [loadPage])
 
-  const filtered = search.trim()
-    ? docs.filter(d =>
-        d.document_number.toLowerCase().includes(search.toLowerCase()) ||
-        d.recipient?.name?.toLowerCase().includes(search.toLowerCase())
-      )
-    : docs
+  const onRefresh = useCallback(async () => {
+    setRefreshing(true)
+    await loadPage(0, true)
+    setRefreshing(false)
+  }, [loadPage])
+
+  const loadMore = useCallback(async () => {
+    if (loadingMore || !hasMore || searchResults !== null) return
+    setLoadingMore(true)
+    await loadPage(pageRef.current + 1, false)
+    setLoadingMore(false)
+  }, [loadPage, loadingMore, hasMore, searchResults])
+
+  // Search runs its own wider fetch so results aren't limited to whatever
+  // page has loaded so far, then filters by number or client name.
+  useEffect(() => {
+    if (!user) return
+    const term = search.trim()
+    if (!term) { setSearchResults(null); return }
+    setSearching(true)
+    const timeout = setTimeout(async () => {
+      const typeFilter = filter === 'all' ? undefined : filter
+      const { data } = await getDocuments(user.id, { type: typeFilter }, { from: 0, to: SEARCH_CAP - 1 })
+      const rows = (data as any[] ?? []) as DocRow[]
+      const lower = term.toLowerCase()
+      setSearchResults(rows.filter(d =>
+        d.document_number.toLowerCase().includes(lower) ||
+        d.recipient?.name?.toLowerCase().includes(lower)
+      ))
+      setSearching(false)
+    }, 300)
+    return () => clearTimeout(timeout)
+  }, [search, user, filter])
+
+  const filtered = searchResults ?? docs
 
   const renderItem = ({ item }: { item: DocRow }) => {
     const accent = TYPE_ACCENT[item.document_type]
     const faint  = TYPE_FAINT[item.document_type]
-    const sc     = STATUS_CONFIG[item.status] ?? STATUS_CONFIG.draft
+    const sc = getStatusBadge({
+      document_type: item.document_type,
+      status: item.status as any,
+      due_date: item.due_date,
+    })
+    const TypeIcon = TYPE_ICON[item.document_type]
 
     return (
       <TouchableOpacity
@@ -117,7 +160,11 @@ export default function DocumentsListScreen({ navigation }: Props) {
         onPress={() => navigation.navigate('DocumentDetail', { documentId: item.id })}
       >
         <View style={[s.iconBox, { backgroundColor: faint }]}>
-          <Text style={{ fontSize: 16 }}>{TYPE_ICON[item.document_type]}</Text>
+          {item.document_type === 'receipt' ? (
+            <Image source={receiptIcon} style={s.iconImage} resizeMode="contain" />
+          ) : (
+            TypeIcon && <TypeIcon size={16} color={accent} />
+          )}
         </View>
 
         <View style={{ flex: 1, gap: 2 }}>
@@ -133,8 +180,8 @@ export default function DocumentsListScreen({ navigation }: Props) {
         </View>
 
         <View style={{ alignItems: 'flex-end', gap: 2 }}>
-          <Text style={[s.amount, { color: accent }]}>{formatAmt(item.total_amount)}</Text>
-          <Text style={s.date}>{formatDate(item.issue_date)}</Text>
+          <Text style={[s.amount, { color: accent }]}>{formatAmt(item.total_amount, item.currency)}</Text>
+          <Text style={s.date}>{formatDate(item.issue_date, '')}</Text>
         </View>
 
         <Text style={s.chevron}>›</Text>
@@ -161,7 +208,7 @@ export default function DocumentsListScreen({ navigation }: Props) {
       {/* Search */}
       <View style={s.searchWrap}>
         <View style={s.searchRow}>
-          <Text style={s.searchIcon}>🔍</Text>
+          <Search size={13} color="#94A3B8" />
           <TextInput
             style={s.searchInput}
             placeholder="Search by number or client…"
@@ -173,7 +220,7 @@ export default function DocumentsListScreen({ navigation }: Props) {
           />
           {search.length > 0 && (
             <TouchableOpacity onPress={() => setSearch('')} style={{ padding: 4 }}>
-              <Text style={{ color: '#94A3B8', fontSize: 14 }}>✕</Text>
+              <X size={14} color="#94A3B8" />
             </TouchableOpacity>
           )}
         </View>
@@ -193,27 +240,38 @@ export default function DocumentsListScreen({ navigation }: Props) {
       </View>
 
       {loading ? (
-        <ActivityIndicator color="#4F46E5" style={{ flex: 1 }} />
+        <Loader style={{ flex: 1 }} />
       ) : (
         <FlatList
           data={filtered}
           keyExtractor={item => item.id}
           renderItem={renderItem}
           refreshControl={
-            <RefreshControl refreshing={refreshing} onRefresh={() => load(true)} tintColor="#4F46E5" />
+            <RefreshControl refreshing={refreshing} onRefresh={onRefresh} tintColor="#4F46E5" />
           }
+          onEndReached={loadMore}
+          onEndReachedThreshold={0.4}
           contentContainerStyle={filtered.length === 0 ? s.emptyContainer : s.listContent}
+          ListFooterComponent={
+            loadingMore ? <Loader size={0.35} style={s.footerLoaderBox} /> : null
+          }
           ListEmptyComponent={
             <View style={s.empty}>
-              <Text style={s.emptyIcon}>📄</Text>
-              <Text style={s.emptyTitle}>
-                {search ? 'No results found' : filter === 'all' ? 'No documents yet' : `No ${filter}s yet`}
-              </Text>
-              <Text style={s.emptySub}>
-                {search
-                  ? 'Try a different search term'
-                  : 'Tap + New to create your first document'}
-              </Text>
+              {searching ? (
+                <Loader size={0.5} />
+              ) : (
+                <>
+                  <FileText size={40} color="#CBD5E1" />
+                  <Text style={s.emptyTitle}>
+                    {search ? 'No results found' : filter === 'all' ? 'No documents yet' : `No ${filter}s yet`}
+                  </Text>
+                  <Text style={s.emptySub}>
+                    {search
+                      ? 'Try a different search term'
+                      : 'Tap + New to create your first document'}
+                  </Text>
+                </>
+              )}
             </View>
           }
         />
@@ -224,6 +282,7 @@ export default function DocumentsListScreen({ navigation }: Props) {
 
 const s = StyleSheet.create({
   safe: { flex: 1, backgroundColor: '#F8FAFC' },
+  footerLoaderBox: { paddingVertical: 16 },
   header: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -262,7 +321,6 @@ const s = StyleSheet.create({
     height: 40,
     gap: 8,
   },
-  searchIcon: { fontSize: 13 },
   searchInput: { flex: 1, fontSize: 14, color: '#0F172A' },
   tabsRow: {
     flexDirection: 'row',
@@ -304,6 +362,7 @@ const s = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
   },
+  iconImage: { width: 20, height: 20 },
   docNum: { fontSize: 13, fontWeight: '600', color: '#0F172A' },
   badge: { paddingHorizontal: 7, paddingVertical: 2, borderRadius: 6 },
   badgeText: { fontSize: 10, fontWeight: '600' },
@@ -312,7 +371,6 @@ const s = StyleSheet.create({
   date: { fontSize: 11, color: '#94A3B8' },
   chevron: { fontSize: 18, color: '#CBD5E1' },
   empty: { flex: 1, alignItems: 'center', justifyContent: 'center', paddingTop: 80, gap: 8 },
-  emptyIcon: { fontSize: 40, marginBottom: 8 },
   emptyTitle: { fontSize: 16, fontWeight: '600', color: '#374151' },
   emptySub: { fontSize: 13, color: '#94A3B8', textAlign: 'center', paddingHorizontal: 40 },
 })

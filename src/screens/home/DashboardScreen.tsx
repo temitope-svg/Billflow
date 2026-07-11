@@ -2,17 +2,26 @@ import React, { useCallback, useEffect, useState } from 'react'
 import {
   View,
   Text,
+  Image,
   ScrollView,
   TouchableOpacity,
   StyleSheet,
-  ActivityIndicator,
   RefreshControl,
 } from 'react-native'
 import { SafeAreaView } from 'react-native-safe-area-context'
 import { useNavigation } from '@react-navigation/native'
+import { Sun, Sunset, Moon, ClipboardList, FileText, FileWarning, LucideIcon } from 'lucide-react-native'
 import { useAuth } from '../../hooks/useAuth'
 import { getRecentDocuments, getMonthlyStats } from '../../services/documents'
-import { DocumentType, DocumentStatus } from '../../types/database'
+import { getProfile } from '../../services/profile'
+import { symbolFor } from '../../constants/currencies'
+import { DocumentType, DocumentStatus, UserProfile } from '../../types/database'
+import Loader from '../../components/Loader'
+import { getDisplayStatus, getStatusBadge } from '../../utils/documentStatus'
+import { useDateFormat } from '../../hooks/useDateFormat'
+import { navigateToDocumentDetail } from '../../navigation/navigationHelpers'
+import { NavigationProp } from '@react-navigation/native'
+import { MainTabParams } from '../../navigation/types'
 
 // ── Types ─────────────────────────────────────────────────────
 
@@ -24,6 +33,7 @@ interface RecentDoc {
   total_amount: number
   currency: string
   issue_date: string
+  due_date?: string | null
   recipient: { name: string } | null
 }
 
@@ -37,25 +47,20 @@ interface Stats {
 
 const greeting = () => {
   const h = new Date().getHours()
-  if (h < 12) return 'Good morning'
-  if (h < 17) return 'Good afternoon'
-  return 'Good evening'
+  if (h < 12) return { text: 'Good morning', Icon: Sun, color: '#F59E0B', bg: '#FEF3C7' }
+  if (h < 17) return { text: 'Good afternoon', Icon: Sunset, color: '#F97316', bg: '#FFEDD5' }
+  return { text: 'Good evening', Icon: Moon, color: '#6366F1', bg: '#EEF2FF' }
 }
 
-const formatAmount = (n: number) => {
-  if (n >= 1_000_000) return `₦${(n / 1_000_000).toFixed(1)}M`
-  if (n >= 1_000) return `₦${(n / 1_000).toFixed(0)}k`
-  return `₦${n.toLocaleString()}`
+const formatAmount = (n: number, currency?: string | null) => {
+  const symbol = symbolFor(currency)
+  if (n >= 1_000_000) return `${symbol}${(n / 1_000_000).toFixed(1)}M`
+  if (n >= 1_000) return `${symbol}${(n / 1_000).toFixed(0)}k`
+  return `${symbol}${n.toLocaleString()}`
 }
 
-const formatDocAmount = (n: number) =>
-  `₦${n.toLocaleString('en-NG')}`
-
-const formatDate = (iso: string) => {
-  const d = new Date(iso)
-  const months = ['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec']
-  return `${months[d.getMonth()]} ${d.getDate()}`
-}
+const formatDocAmount = (n: number, currency?: string | null) =>
+  `${symbolFor(currency)}${n.toLocaleString('en-NG')}`
 
 const getInitials = (name: string) =>
   name
@@ -65,47 +70,42 @@ const getInitials = (name: string) =>
     .join('')
     .toUpperCase()
 
-const STATUS_CONFIG: Record<string, { label: string; color: string; bg: string }> = {
-  draft:     { label: 'Draft',     color: '#64748B', bg: '#F1F5F9' },
-  sent:      { label: 'Sent',      color: '#92400E', bg: '#FEF3C7' },
-  paid:      { label: 'Paid',      color: '#065F46', bg: '#D1FAE5' },
-  overdue:   { label: 'Overdue',   color: '#991B1B', bg: '#FEE2E2' },
-  accepted:  { label: 'Accepted',  color: '#065F46', bg: '#D1FAE5' },
-  declined:  { label: 'Declined',  color: '#991B1B', bg: '#FEE2E2' },
-  expired:   { label: 'Expired',   color: '#64748B', bg: '#F1F5F9' },
-  cancelled: { label: 'Cancelled', color: '#64748B', bg: '#F1F5F9' },
-  issued:    { label: 'Issued',    color: '#065F46', bg: '#D1FAE5' },
+const receiptIcon = require('../../assets/receipt.jpeg')
+
+const getDocIcon = (type: DocumentType, displayStatus: ReturnType<typeof getDisplayStatus>) => {
+  if (displayStatus === 'overdue') return { bg: '#FEE2E2', Icon: FileWarning as LucideIcon | null, image: null as any }
+  if (type === 'estimate')  return { bg: '#FFFBEB', Icon: ClipboardList as LucideIcon | null, image: null as any }
+  if (type === 'receipt')   return { bg: '#ECFDF5', Icon: null as LucideIcon | null, image: receiptIcon }
+  return { bg: '#EEF2FF', Icon: FileText as LucideIcon | null, image: null as any }
 }
 
-const getDocIcon = (type: DocumentType, status: DocumentStatus) => {
-  if (status === 'overdue') return { bg: '#FEE2E2', symbol: '🧾' }
-  if (type === 'estimate')  return { bg: '#FFFBEB', symbol: '📋' }
-  if (type === 'receipt')   return { bg: '#ECFDF5', symbol: '✅' }
-  return { bg: '#EEF2FF', symbol: '🧾' }
-}
-
-const QUICK_CREATE: { type: DocumentType; label: string; symbol: string; color: string }[] = [
-  { type: 'estimate', label: 'Estimate', symbol: '📋', color: '#92400E' },
-  { type: 'invoice',  label: 'Invoice',  symbol: '🧾', color: '#10B981' },
-  { type: 'receipt',  label: 'Receipt',  symbol: '✅', color: '#F59E0B' },
+const QUICK_CREATE: { type: DocumentType; label: string; Icon: LucideIcon | null; image: any; color: string }[] = [
+  { type: 'estimate', label: 'Estimate', Icon: ClipboardList, image: null, color: '#92400E' },
+  { type: 'invoice',  label: 'Invoice',  Icon: FileText, image: null, color: '#10B981' },
+  { type: 'receipt',  label: 'Receipt',  Icon: null, image: receiptIcon, color: '#F59E0B' },
 ]
 
 // ── Component ─────────────────────────────────────────────────
 
 export default function DashboardScreen() {
   const { user } = useAuth()
-  const navigation = useNavigation()
+  const navigation = useNavigation<NavigationProp<MainTabParams>>()
+  const { formatDate } = useDateFormat()
 
   const [stats, setStats] = useState<Stats>({ invoiceCount: 0, paidCount: 0, revenue: 0 })
   const [recent, setRecent] = useState<RecentDoc[]>([])
+  const [profile, setProfile] = useState<UserProfile | null>(null)
   const [loading, setLoading] = useState(true)
   const [refreshing, setRefreshing] = useState(false)
+  const [avatarLoadFailed, setAvatarLoadFailed] = useState(false)
 
   const firstName = user?.user_metadata?.full_name?.split(' ')[0]
     ?? user?.email?.split('@')[0]
     ?? 'there'
 
   const initials = getInitials(user?.user_metadata?.full_name ?? user?.email ?? 'U')
+  const avatarUrl = user?.user_metadata?.avatar_url ?? null
+  const greetingInfo = greeting()
 
   const load = useCallback(async () => {
     if (!user) return
@@ -113,6 +113,7 @@ export default function DashboardScreen() {
       getMonthlyStats(user.id),
       getRecentDocuments(user.id, 5),
     ])
+    const profileRes = await getProfile(user.id)
 
     if (statsRes.data) {
       // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -127,6 +128,10 @@ export default function DashboardScreen() {
 
     if (recentRes.data) {
       setRecent(recentRes.data as unknown as RecentDoc[])
+    }
+
+    if (profileRes.data) {
+      setProfile(profileRes.data as unknown as UserProfile)
     }
   }, [user])
 
@@ -149,10 +154,14 @@ export default function DashboardScreen() {
     })
   }
 
+  const openDocument = (documentId: string) => {
+    navigateToDocumentDetail(navigation, documentId)
+  }
+
   if (loading) {
     return (
       <SafeAreaView style={s.safe}>
-        <ActivityIndicator color="#4F46E5" style={{ flex: 1 }} />
+        <Loader style={{ flex: 1 }} />
       </SafeAreaView>
     )
   }
@@ -165,13 +174,27 @@ export default function DashboardScreen() {
       >
         {/* Header */}
         <View style={s.header}>
-          <View>
-            <Text style={s.greet}>{greeting()},</Text>
-            <Text style={s.name}>{firstName}</Text>
+          <View style={s.greetRow}>
+            <View style={[s.greetIconWrap, { backgroundColor: greetingInfo.bg }]}>
+              <greetingInfo.Icon size={16} color={greetingInfo.color} />
+            </View>
+            <View>
+              <Text style={s.greet}>{greetingInfo.text},</Text>
+              <Text style={s.name}>{firstName}</Text>
+            </View>
           </View>
-          <View style={s.avatar}>
-            <Text style={s.avatarText}>{initials}</Text>
-          </View>
+          {avatarUrl && !avatarLoadFailed ? (
+            <Image
+              source={{ uri: avatarUrl }}
+              style={s.avatar}
+              resizeMode="cover"
+              onError={() => setAvatarLoadFailed(true)}
+            />
+          ) : (
+            <View style={s.avatar}>
+              <Text style={s.avatarText}>{initials}</Text>
+            </View>
+          )}
         </View>
 
         {/* Stats */}
@@ -180,7 +203,7 @@ export default function DashboardScreen() {
           <View style={s.statsRow}>
             <StatCard label="Invoices" value={String(stats.invoiceCount)} />
             <StatCard label="Paid" value={String(stats.paidCount)} color="#10B981" />
-            <StatCard label="Revenue" value={formatAmount(stats.revenue)} color="#4F46E5" />
+            <StatCard label="Revenue" value={formatAmount(stats.revenue, profile?.currency)} color="#4F46E5" />
           </View>
         </View>
 
@@ -190,7 +213,11 @@ export default function DashboardScreen() {
           <View style={s.quickRow}>
             {QUICK_CREATE.map(q => (
               <TouchableOpacity key={q.type} style={s.quickCard} onPress={() => startCreate(q.type)} activeOpacity={0.7}>
-                <Text style={s.quickSymbol}>{q.symbol}</Text>
+                {q.image ? (
+                  <Image source={q.image} style={s.quickImage} resizeMode="contain" />
+                ) : (
+                  q.Icon && <q.Icon size={22} color={q.color} />
+                )}
                 <Text style={s.quickLabel}>{q.label}</Text>
               </TouchableOpacity>
             ))}
@@ -204,38 +231,47 @@ export default function DashboardScreen() {
 
         {recent.length === 0 ? (
           <View style={s.empty}>
-            <Text style={s.emptyIcon}>📄</Text>
+            <FileText size={40} color="#CBD5E1" />
             <Text style={s.emptyTitle}>No documents yet</Text>
             <Text style={s.emptySub}>Tap + to create your first document</Text>
           </View>
         ) : (
           <>
             {recent.map(doc => {
-              const badge = STATUS_CONFIG[doc.status] ?? STATUS_CONFIG.draft
-              const icon = getDocIcon(doc.document_type, doc.status)
+              const badge = getStatusBadge(doc)
+              const icon = getDocIcon(doc.document_type, getDisplayStatus(doc))
               const clientName = doc.recipient?.name ?? '—'
               return (
-                <TouchableOpacity key={doc.id} style={s.docRow} activeOpacity={0.7}>
+                <TouchableOpacity
+                  key={doc.id}
+                  style={s.docRow}
+                  activeOpacity={0.7}
+                  onPress={() => openDocument(doc.id)}
+                >
                   <View style={[s.docIcon, { backgroundColor: icon.bg }]}>
-                    <Text style={{ fontSize: 16 }}>{icon.symbol}</Text>
+                    {icon.image ? (
+                      <Image source={icon.image} style={s.docIconImage} resizeMode="contain" />
+                    ) : (
+                      icon.Icon && <icon.Icon size={16} color="#334155" />
+                    )}
                   </View>
                   <View style={s.docMeta}>
                     <Text style={s.docTitle} numberOfLines={1}>
                       {doc.document_number} · {clientName}
                     </Text>
                     <Text style={s.docSub}>
-                      {formatDate(doc.issue_date)} · {formatDocAmount(doc.total_amount)}
+                      {formatDate(doc.issue_date)} · {formatDocAmount(doc.total_amount, doc.currency)}
                     </Text>
                   </View>
                   <View style={[s.badge, { backgroundColor: badge.bg }]}>
-                    <Text style={[s.badgeText, { color: badge.color }]}>{badge.label}</Text>
+                    <Text style={[s.badgeText, { color: badge.text }]}>{badge.label}</Text>
                   </View>
                 </TouchableOpacity>
               )
             })}
             <TouchableOpacity
               style={s.viewAll}
-              onPress={() => (navigation as any).navigate('DocumentsTab')}
+              onPress={() => navigation.navigate('DocumentsTab', { screen: 'DocumentsList' })}
               activeOpacity={0.7}
             >
               <Text style={s.viewAllText}>View all documents</Text>
@@ -269,6 +305,14 @@ const s = StyleSheet.create({
     backgroundColor: '#FFFFFF',
     borderBottomWidth: 1,
     borderBottomColor: '#E2E8F0',
+  },
+  greetRow: { flexDirection: 'row', alignItems: 'center', gap: 10 },
+  greetIconWrap: {
+    width: 32,
+    height: 32,
+    borderRadius: 16,
+    alignItems: 'center',
+    justifyContent: 'center',
   },
   greet: { fontSize: 11, color: '#64748B' },
   name: { fontSize: 17, fontWeight: '700', color: '#0F172A', letterSpacing: -0.3 },
@@ -312,7 +356,7 @@ const s = StyleSheet.create({
     borderWidth: 1,
     borderColor: '#E2E8F0',
   },
-  quickSymbol: { fontSize: 22 },
+  quickImage: { width: 26, height: 26 },
   quickLabel: { fontSize: 11, fontWeight: '600', color: '#0F172A' },
   docRow: {
     flexDirection: 'row',
@@ -331,6 +375,7 @@ const s = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
   },
+  docIconImage: { width: 20, height: 20 },
   docMeta: { flex: 1, minWidth: 0 },
   docTitle: { fontSize: 13, fontWeight: '600', color: '#0F172A' },
   docSub: { fontSize: 11, color: '#64748B', marginTop: 1 },
@@ -349,7 +394,6 @@ const s = StyleSheet.create({
   },
   viewAllText: { fontSize: 13, color: '#4F46E5', fontWeight: '600' },
   empty: { alignItems: 'center', paddingVertical: 48, gap: 8 },
-  emptyIcon: { fontSize: 40 },
   emptyTitle: { fontSize: 15, fontWeight: '600', color: '#0F172A' },
   emptySub: { fontSize: 13, color: '#94A3B8' },
 })

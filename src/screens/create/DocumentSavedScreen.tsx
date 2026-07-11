@@ -1,11 +1,31 @@
 import React, { useEffect, useState } from 'react'
-import { View, Text, ScrollView, TouchableOpacity, StyleSheet, Share, ActivityIndicator, Alert } from 'react-native'
+import { View, Text, ScrollView, TouchableOpacity, StyleSheet, ActivityIndicator } from 'react-native'
 import { SafeAreaView } from 'react-native-safe-area-context'
 import { NativeStackNavigationProp } from '@react-navigation/native-stack'
 import { RouteProp, useNavigation } from '@react-navigation/native'
+import { NavigationProp } from '@react-navigation/native'
+import {
+  ChevronLeft,
+  CircleCheckBig,
+  Download,
+  MessageCircle,
+  Mail,
+  ArrowUpRight,
+  Link2,
+  Home,
+  FolderOpen,
+  SquarePen,
+  LucideIcon,
+} from 'lucide-react-native'
 import { CreateStackParams } from '../../navigation/types'
 import { getDocumentWithDetails } from '../../services/documents'
+import { symbolFor } from '../../constants/currencies'
 import { DocumentType, DocumentWithDetails } from '../../types/database'
+import Loader from '../../components/Loader'
+import { useDocumentPdf } from '../../hooks/useDocumentPdf'
+import { useDateFormat } from '../../hooks/useDateFormat'
+import { navigateToMainTab } from '../../navigation/navigationHelpers'
+import { RootStackParams } from '../../navigation/types'
 
 type Props = {
   navigation: NativeStackNavigationProp<CreateStackParams, 'DocumentSaved'>
@@ -18,18 +38,19 @@ const ACCENT: Record<DocumentType, string> = {
   receipt: '#10B981',
 }
 
-const formatDate = (iso: string | null) => {
-  if (!iso) return ''
-  const d = new Date(iso)
-  const months = ['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec']
-  return `${months[d.getMonth()]} ${d.getDate()}, ${d.getFullYear()}`
+const SAVED_TITLE: Record<DocumentType, string> = {
+  estimate: 'Estimate saved',
+  invoice: 'Invoice saved',
+  receipt: 'Receipt saved',
 }
 
-const formatAmt = (n: number) => `₦${n.toLocaleString('en-NG', { minimumFractionDigits: 0, maximumFractionDigits: 2 })}`
+const formatAmt = (n: number, currency?: string | null) =>
+  `${symbolFor(currency)}${n.toLocaleString('en-NG', { minimumFractionDigits: 0, maximumFractionDigits: 2 })}`
 
 export default function DocumentSavedScreen({ navigation, route }: Props) {
   const { documentId, documentType } = route.params
-  const rootNav = useNavigation()
+  const rootNav = useNavigation<NavigationProp<RootStackParams>>()
+  const { formatDate } = useDateFormat()
   const [doc, setDoc] = useState<DocumentWithDetails | null>(null)
   const [loading, setLoading] = useState(true)
 
@@ -42,33 +63,16 @@ export default function DocumentSavedScreen({ navigation, route }: Props) {
 
   const accent = ACCENT[documentType]
   const isReceipt = documentType === 'receipt'
+  const isInvoice = documentType === 'invoice'
+  const { busy, downloadPdf, sharePdf, shareWhatsApp, shareEmail, copyLink } = useDocumentPdf(doc)
 
-  const shareText = doc
-    ? `${doc.document_number} — ${doc.recipient?.name ?? ''} — ${formatAmt(doc.total_amount)}`
-    : ''
-
-  const handleShare = async () => {
-    try {
-      await Share.share({ message: shareText, title: doc?.document_number })
-    } catch { /* user cancelled */ }
-  }
-
-  const handleWhatsApp = () => handleShare()
-  const handleOther = () => handleShare()
-
-  const goHome = () => {
-    // Pop all create stack and go to Home tab
-    ;(rootNav as any).navigate('Main', { screen: 'HomeTab' })
-  }
-
-  const goDocuments = () => {
-    ;(rootNav as any).navigate('Main', { screen: 'DocumentsTab' })
-  }
+  const goHome = () => navigateToMainTab(rootNav, 'HomeTab')
+  const goDocuments = () => navigateToMainTab(rootNav, 'DocumentsTab')
 
   if (loading || !doc) {
     return (
       <SafeAreaView style={s.safe}>
-        <ActivityIndicator color="#4F46E5" style={{ flex: 1 }} />
+        <Loader style={{ flex: 1 }} />
       </SafeAreaView>
     )
   }
@@ -76,19 +80,19 @@ export default function DocumentSavedScreen({ navigation, route }: Props) {
   const recipient = doc.recipient
   const subtitle = [
     recipient?.name,
-    formatAmt(doc.total_amount),
-    doc.due_date ? `Due ${formatDate(doc.due_date)}` : null,
+    formatAmt(doc.total_amount, doc.currency),
+    doc.due_date ? `Due ${formatDate(doc.due_date, '')}` : null,
   ].filter(Boolean).join(' · ')
 
   const savedLabel = isReceipt ? `${doc.document_number} issued` : `${doc.document_number} saved`
-  const navTitle = isReceipt ? 'Receipt saved' : 'Invoice saved'
+  const navTitle = SAVED_TITLE[documentType]
 
   return (
     <SafeAreaView style={s.safe} edges={['top']}>
       {/* Nav */}
       <View style={s.navBar}>
         <TouchableOpacity onPress={() => navigation.goBack()} style={{ padding: 4 }}>
-          <Text style={s.backArrow}>←</Text>
+          <ChevronLeft size={22} color="#64748B" />
         </TouchableOpacity>
         <Text style={s.navTitle}>{navTitle}</Text>
         <View style={{ width: 28 }} />
@@ -98,7 +102,7 @@ export default function DocumentSavedScreen({ navigation, route }: Props) {
         {/* Success */}
         <View style={s.successBox}>
           <View style={[s.successIcon, { backgroundColor: isReceipt ? '#ECFDF5' : '#EEF2FF' }]}>
-            <Text style={{ fontSize: 26 }}>✓</Text>
+            <CircleCheckBig size={26} color={isReceipt ? '#10B981' : '#4F46E5'} />
           </View>
           <Text style={s.successTitle}>{savedLabel}</Text>
           <Text style={s.successSub}>{subtitle}</Text>
@@ -124,46 +128,51 @@ export default function DocumentSavedScreen({ navigation, route }: Props) {
 
         <ShareRow
           iconBg={isReceipt ? '#ECFDF5' : '#EEF2FF'}
-          icon="⬇"
+          icon={Download}
           iconColor={accent}
           title="Download PDF"
           desc="Save to device"
-          onPress={() => Alert.alert('Coming soon', 'PDF export will be available soon')}
+          busy={busy}
+          onPress={downloadPdf}
         />
         <ShareRow
           iconBg="#F0FDF4"
-          icon="💬"
+          icon={MessageCircle}
           iconColor="#25D366"
           title="WhatsApp"
           desc="Send directly to client"
-          onPress={handleWhatsApp}
+          busy={busy}
+          onPress={shareWhatsApp}
         />
         {!isReceipt && (
           <ShareRow
             iconBg="#FEF2F2"
-            icon="✉"
+            icon={Mail}
             iconColor="#4285F4"
             title="Gmail"
             desc="Email with PDF attached"
-            onPress={handleShare}
+            busy={busy}
+            onPress={shareEmail}
           />
         )}
         <ShareRow
           iconBg="#F8FAFC"
-          icon="↗"
+          icon={ArrowUpRight}
           iconColor="#64748B"
           title="Other apps"
           desc="Telegram, Slack, Drive..."
-          onPress={handleOther}
+          busy={busy}
+          onPress={sharePdf}
         />
         {!isReceipt && (
           <ShareRow
             iconBg="#F8FAFC"
-            icon="🔗"
+            icon={Link2}
             iconColor="#64748B"
             title="Copy link"
             desc="Shareable URL · expires 7d"
-            onPress={() => Alert.alert('Coming soon', 'Link sharing will be available soon')}
+            busy={busy}
+            onPress={copyLink}
           />
         )}
 
@@ -173,30 +182,41 @@ export default function DocumentSavedScreen({ navigation, route }: Props) {
         {isReceipt ? (
           <View style={s.nextRow}>
             <TouchableOpacity style={[s.nextBtn, { flex: 2 }]} onPress={goHome}>
-              <Text style={s.nextIcon}>🏠</Text>
+              <Home size={18} color="#64748B" />
               <Text style={s.nextLabel}>Back to home</Text>
             </TouchableOpacity>
             <TouchableOpacity style={[s.nextBtn, { flex: 2 }]} onPress={goDocuments}>
-              <Text style={s.nextIcon}>📂</Text>
+              <FolderOpen size={18} color="#4F46E5" />
               <Text style={[s.nextLabel, { color: '#4F46E5' }]}>All documents</Text>
             </TouchableOpacity>
           </View>
-        ) : (
+        ) : isInvoice ? (
           <View style={s.nextRow}>
             <TouchableOpacity
               style={s.nextBtn}
               onPress={() => navigation.navigate('MarkPaidConfirm', { documentId })}
             >
-              <Text style={s.nextIcon}>✅</Text>
+              <CircleCheckBig size={18} color="#10B981" />
               <Text style={[s.nextLabel, { color: '#10B981' }]}>Mark paid</Text>
             </TouchableOpacity>
             <TouchableOpacity style={s.nextBtn} onPress={() => navigation.goBack()}>
-              <Text style={s.nextIcon}>✎</Text>
+              <SquarePen size={18} color="#4F46E5" />
               <Text style={[s.nextLabel, { color: '#4F46E5' }]}>Edit</Text>
             </TouchableOpacity>
             <TouchableOpacity style={s.nextBtn} onPress={goHome}>
-              <Text style={s.nextIcon}>🏠</Text>
+              <Home size={18} color="#64748B" />
               <Text style={s.nextLabel}>Home</Text>
+            </TouchableOpacity>
+          </View>
+        ) : (
+          <View style={s.nextRow}>
+            <TouchableOpacity style={[s.nextBtn, { flex: 2 }]} onPress={goHome}>
+              <Home size={18} color="#64748B" />
+              <Text style={s.nextLabel}>Back to home</Text>
+            </TouchableOpacity>
+            <TouchableOpacity style={[s.nextBtn, { flex: 2 }]} onPress={() => navigation.goBack()}>
+              <SquarePen size={18} color="#4F46E5" />
+              <Text style={[s.nextLabel, { color: '#4F46E5' }]}>Edit</Text>
             </TouchableOpacity>
           </View>
         )}
@@ -207,13 +227,23 @@ export default function DocumentSavedScreen({ navigation, route }: Props) {
   )
 }
 
-function ShareRow({ iconBg, icon, iconColor, title, desc, onPress }: {
-  iconBg: string; icon: string; iconColor: string; title: string; desc: string; onPress: () => void
+function ShareRow({ iconBg, icon: Icon, iconColor, title, desc, onPress, busy }: {
+  iconBg: string; icon: LucideIcon; iconColor: string; title: string; desc: string
+  onPress: () => void; busy?: boolean
 }) {
   return (
-    <TouchableOpacity style={s.shareRow} onPress={onPress} activeOpacity={0.7}>
+    <TouchableOpacity
+      style={[s.shareRow, busy && { opacity: 0.6 }]}
+      onPress={onPress}
+      activeOpacity={0.7}
+      disabled={busy}
+    >
       <View style={[s.shareIcon, { backgroundColor: iconBg }]}>
-        <Text style={{ fontSize: 18, color: iconColor }}>{icon}</Text>
+        {busy ? (
+          <ActivityIndicator size="small" color={iconColor} />
+        ) : (
+          <Icon size={18} color={iconColor} />
+        )}
       </View>
       <View style={{ flex: 1 }}>
         <Text style={s.shareTitle}>{title}</Text>
@@ -236,7 +266,6 @@ const s = StyleSheet.create({
     borderBottomWidth: 1,
     borderBottomColor: '#E2E8F0',
   },
-  backArrow: { fontSize: 22, color: '#64748B' },
   navTitle: { fontSize: 15, fontWeight: '700', color: '#0F172A' },
   scroll: { padding: 16, gap: 0 },
   successBox: { alignItems: 'center', paddingVertical: 16, gap: 6 },
@@ -281,6 +310,5 @@ const s = StyleSheet.create({
     alignItems: 'center',
     gap: 4,
   },
-  nextIcon: { fontSize: 18 },
   nextLabel: { fontSize: 11, fontWeight: '600', color: '#64748B' },
 })

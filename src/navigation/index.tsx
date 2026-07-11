@@ -3,28 +3,41 @@ import { NavigationContainer } from '@react-navigation/native'
 import { createNativeStackNavigator } from '@react-navigation/native-stack'
 import { RootStackParams } from './types'
 import { useAuth } from '../hooks/useAuth'
+import { AuthDeepLinkProvider, useAuthDeepLink } from '../context/AuthDeepLinkContext'
 import AuthStack from './AuthStack'
 import MainTabs from './MainTabs'
 import CreateStack from './CreateStack'
-import { View, ActivityIndicator } from 'react-native'
+import ResetPasswordScreen from '../screens/auth/ResetPasswordScreen'
+import { View } from 'react-native'
+import Loader from '../components/Loader'
+import { linking } from './linking'
 
 const Stack = createNativeStackNavigator<RootStackParams>()
 
 function LoadingScreen() {
   return (
-    <View style={{ flex: 1, backgroundColor: '#0F172A', alignItems: 'center', justifyContent: 'center' }}>
-      <ActivityIndicator color="#4F46E5" size="large" />
+    <View style={{ flex: 1, backgroundColor: '#0F172A' }}>
+      <Loader style={{ flex: 1 }} />
     </View>
   )
 }
 
-export default function Navigation() {
+function NavigationRoot() {
   const { session, loading } = useAuth()
+  const { pendingRecovery, clearPendingRecovery } = useAuthDeepLink()
 
   if (loading) return <LoadingScreen />
 
+  if (session && pendingRecovery) {
+    return (
+      <NavigationContainer linking={linking}>
+        <ResetPasswordScreen onComplete={clearPendingRecovery} />
+      </NavigationContainer>
+    )
+  }
+
   return (
-    <NavigationContainer>
+    <NavigationContainer linking={linking}>
       {session ? (
         <Stack.Navigator screenOptions={{ headerShown: false }}>
           <Stack.Screen name="Main" component={MainTabs} />
@@ -38,5 +51,13 @@ export default function Navigation() {
         <AuthStack />
       )}
     </NavigationContainer>
+  )
+}
+
+export default function Navigation() {
+  return (
+    <AuthDeepLinkProvider>
+      <NavigationRoot />
+    </AuthDeepLinkProvider>
   )
 }

@@ -10,10 +10,16 @@ import {
 } from 'react-native'
 import { SafeAreaView } from 'react-native-safe-area-context'
 import { NativeStackNavigationProp } from '@react-navigation/native-stack'
-import { ChevronLeft, ImageOff } from 'lucide-react-native'
+import { ChevronLeft, ImageOff, Check } from 'lucide-react-native'
 import { SettingsStackParams } from '../../navigation/types'
 import { getTemplates } from '../../services/documents'
-import { Template, DocumentType, StyleTag } from '../../types/database'
+import { updateProfile } from '../../services/profile'
+import { useAuth } from '../../hooks/useAuth'
+import { getProfile } from '../../services/profile'
+import { showAlert } from '../../components/AppAlert'
+import { Template, DocumentType, StyleTag, UserProfile } from '../../types/database'
+import { defaultTemplateFieldFor } from '../../utils/defaultTemplate'
+import Loader from '../../components/Loader'
 
 type Props = {
   navigation: NativeStackNavigationProp<SettingsStackParams, 'TemplateManager'>
@@ -44,13 +50,21 @@ const getAccent = (template: Template): string => {
   return config?.accentColor ?? DEFAULT_ACCENT
 }
 
-function TemplateCard({ template }: { template: Template }) {
+function TemplateCard({
+  template,
+  isDefault,
+  onPress,
+}: {
+  template: Template
+  isDefault: boolean
+  onPress: () => void
+}) {
   const [loadState, setLoadState] = useState<'loading' | 'loaded' | 'error'>('loading')
   const accent = getAccent(template)
   const tag = template.style_tag ? STYLE_TAG_COLORS[template.style_tag] : null
 
   return (
-    <View style={s.card}>
+    <TouchableOpacity style={[s.card, isDefault && s.cardDefault]} onPress={onPress} activeOpacity={0.85}>
       <View style={s.preview}>
         {template.thumbnail_url && loadState !== 'error' ? (
           <Image
@@ -70,9 +84,10 @@ function TemplateCard({ template }: { template: Template }) {
             <ActivityIndicator color={accent} />
           </View>
         )}
-        {template.is_active && (
-          <View style={[s.activeBadge, { backgroundColor: accent }]}>
-            <Text style={s.activeBadgeText}>Active</Text>
+        {isDefault && (
+          <View style={[s.defaultBadge, { backgroundColor: accent }]}>
+            <Check size={10} color="#FFFFFF" strokeWidth={3} />
+            <Text style={s.defaultBadgeText}>Default</Text>
           </View>
         )}
       </View>
@@ -84,22 +99,46 @@ function TemplateCard({ template }: { template: Template }) {
           </View>
         )}
       </View>
-    </View>
+    </TouchableOpacity>
   )
 }
 
 export default function TemplateManagerScreen({ navigation }: Props) {
+  const { user } = useAuth()
   const [activeType, setActiveType] = useState<DocumentType>('invoice')
   const [templates, setTemplates] = useState<Template[]>([])
+  const [profile, setProfile] = useState<UserProfile | null>(null)
   const [loading, setLoading] = useState(true)
+  const [savingId, setSavingId] = useState<string | null>(null)
 
   useEffect(() => {
+    if (!user) return
     setLoading(true)
-    getTemplates(activeType).then(({ data }) => {
-      setTemplates((data as any[] | null) as Template[] ?? [])
+    Promise.all([
+      getTemplates(activeType),
+      getProfile(user.id),
+    ]).then(([tplRes, profileRes]) => {
+      setTemplates((tplRes.data as Template[] | null) ?? [])
+      if (profileRes.data) setProfile(profileRes.data as unknown as UserProfile)
       setLoading(false)
     })
-  }, [activeType])
+  }, [activeType, user])
+
+  const defaultId = profile ? profile[defaultTemplateFieldFor(activeType)] : null
+
+  const setDefault = async (templateId: string) => {
+    if (!user || savingId) return
+    setSavingId(templateId)
+    const field = defaultTemplateFieldFor(activeType)
+    const { error } = await updateProfile(user.id, { [field]: templateId })
+    setSavingId(null)
+    if (error) {
+      showAlert('Error', error.message)
+      return
+    }
+    setProfile(prev => (prev ? { ...prev, [field]: templateId } : prev))
+    showAlert('Saved', `${activeType.charAt(0).toUpperCase()}${activeType.slice(1)} default template updated`)
+  }
 
   return (
     <SafeAreaView style={s.safe} edges={['top']}>
@@ -111,7 +150,8 @@ export default function TemplateManagerScreen({ navigation }: Props) {
         <View style={{ width: 28 }} />
       </View>
 
-      {/* Tabs */}
+      <Text style={s.hint}>Tap a template to set it as your default for new documents.</Text>
+
       <View style={s.tabs}>
         {TYPE_TABS.map(t => (
           <TouchableOpacity
@@ -125,12 +165,17 @@ export default function TemplateManagerScreen({ navigation }: Props) {
       </View>
 
       {loading ? (
-        <ActivityIndicator color="#4F46E5" style={{ flex: 1 }} />
+        <Loader style={{ flex: 1 }} />
       ) : (
         <ScrollView contentContainerStyle={s.grid} showsVerticalScrollIndicator={false}>
           <View style={s.gridRow}>
             {templates.map(t => (
-              <TemplateCard key={t.id} template={t} />
+              <TemplateCard
+                key={t.id}
+                template={t}
+                isDefault={defaultId === t.id}
+                onPress={() => setDefault(t.id)}
+              />
             ))}
             {templates.length % 2 !== 0 && (
               <View style={[s.card, { opacity: 0 }]} />
@@ -149,7 +194,6 @@ export default function TemplateManagerScreen({ navigation }: Props) {
 }
 
 const CARD_W = '48%'
-// A4 aspect ratio (210mm × 297mm)
 const A4_RATIO = 210 / 297
 
 const s = StyleSheet.create({
@@ -165,6 +209,14 @@ const s = StyleSheet.create({
     borderBottomColor: '#E2E8F0',
   },
   navTitle: { fontSize: 15, fontWeight: '700', color: '#0F172A' },
+  hint: {
+    fontSize: 12,
+    color: '#64748B',
+    paddingHorizontal: 16,
+    paddingTop: 10,
+    paddingBottom: 4,
+    backgroundColor: '#FFFFFF',
+  },
   tabs: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -198,20 +250,14 @@ const s = StyleSheet.create({
     overflow: 'hidden',
     backgroundColor: '#FFFFFF',
   },
+  cardDefault: { borderColor: '#4F46E5', borderWidth: 2 },
   preview: {
     width: '100%',
     aspectRatio: A4_RATIO,
     backgroundColor: '#F1F5F9',
   },
-  previewImage: {
-    width: '100%',
-    height: '100%',
-  },
-  previewFallback: {
-    flex: 1,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
+  previewImage: { width: '100%', height: '100%' },
+  previewFallback: { flex: 1, alignItems: 'center', justifyContent: 'center' },
   previewLoading: {
     position: 'absolute',
     top: 0, left: 0, right: 0, bottom: 0,
@@ -219,15 +265,18 @@ const s = StyleSheet.create({
     justifyContent: 'center',
     backgroundColor: '#F1F5F9',
   },
-  activeBadge: {
+  defaultBadge: {
     position: 'absolute',
     top: 8,
     right: 8,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
     paddingHorizontal: 8,
     paddingVertical: 3,
     borderRadius: 10,
   },
-  activeBadgeText: { fontSize: 9, fontWeight: '700', color: '#FFFFFF' },
+  defaultBadgeText: { fontSize: 9, fontWeight: '700', color: '#FFFFFF' },
   cardFoot: {
     flexDirection: 'row',
     alignItems: 'center',
