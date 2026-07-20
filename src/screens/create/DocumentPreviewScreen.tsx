@@ -7,14 +7,15 @@ import {
   ActivityIndicator,
   Switch,
   Dimensions,
+  Platform,
 } from 'react-native'
 import { SafeAreaView } from 'react-native-safe-area-context'
 import { WebView } from 'react-native-webview'
 import { NativeStackNavigationProp } from '@react-navigation/native-stack'
 import { RouteProp, useFocusEffect } from '@react-navigation/native'
-import { ChevronLeft, SquarePen, FileWarning } from 'lucide-react-native'
+import { ChevronLeft, SquarePen, FileWarning, Globe, Lock } from 'lucide-react-native'
 import { CreateStackParams } from '../../navigation/types'
-import { getDocumentWithDetails, updateDocument } from '../../services/documents'
+import { getDocumentWithDetails, updateDocument, setDocumentVisibility } from '../../services/documents'
 import { buildDocumentHtml } from '../../services/pdfGenerator'
 import { showAlert } from '../../components/AppAlert'
 import { DocumentType, DocumentWithDetails } from '../../types/database'
@@ -23,6 +24,7 @@ import { useDateFormat } from '../../hooks/useDateFormat'
 import { useAuth } from '../../hooks/useAuth'
 import { enrichDocWithProfileLogo } from '../../utils/documentLogo'
 import { SUPABASE_URL } from '../../config/env'
+import { publicDocumentUrl } from '../../utils/publicSlug'
 
 type Props = {
   navigation: NativeStackNavigationProp<CreateStackParams, 'DocumentPreview'>
@@ -53,7 +55,9 @@ export default function DocumentPreviewScreen({ navigation, route }: Props) {
   const [doc, setDoc] = useState<DocumentWithDetails | null>(null)
   const [loading, setLoading] = useState(true)
   const [sigOn, setSigOn] = useState(false)
+  const [isPublic, setIsPublic] = useState(false)
   const [saving, setSaving] = useState(false)
+  const [togglingPublic, setTogglingPublic] = useState(false)
 
   // Runs on mount and every time this screen regains focus, so picking a new
   // template on the Template Picker screen (which just persists template_id
@@ -73,7 +77,8 @@ export default function DocumentPreviewScreen({ navigation, route }: Props) {
         }
         if (!cancelled) {
           setDoc(loaded)
-          setSigOn((data as any).use_signature ?? false)
+          setSigOn(loaded.use_signature ?? false)
+          setIsPublic(loaded.is_public ?? false)
           setLoading(false)
         }
       }
@@ -86,6 +91,21 @@ export default function DocumentPreviewScreen({ navigation, route }: Props) {
   const handleSigToggle = async (value: boolean) => {
     setSigOn(value)
     await updateDocument(documentId, { use_signature: value })
+  }
+
+  const handlePublicToggle = async (value: boolean) => {
+    if (!doc || togglingPublic) return
+    setTogglingPublic(true)
+    setIsPublic(value)
+    const { data, error } = await setDocumentVisibility(doc, value)
+    setTogglingPublic(false)
+    if (error || !data) {
+      setIsPublic(!value)
+      showAlert('Error', error?.message ?? 'Could not update visibility')
+      return
+    }
+    const updated = data as unknown as DocumentWithDetails
+    setDoc({ ...doc, is_public: updated.is_public, public_slug: updated.public_slug })
   }
 
   const handleSaveAndContinue = async () => {
@@ -166,6 +186,19 @@ export default function DocumentPreviewScreen({ navigation, route }: Props) {
       {/* Toolbar */}
       <View style={s.toolbar}>
         <View style={s.toolItem}>
+          {isPublic ? <Globe size={12} color={accent} /> : <Lock size={12} color="#94A3B8" />}
+          <Text style={s.toolLabel}>{isPublic ? 'Public' : 'Private'}</Text>
+          <Switch
+            value={isPublic}
+            onValueChange={handlePublicToggle}
+            disabled={togglingPublic}
+            trackColor={{ false: '#E2E8F0', true: '#10B981' }}
+            thumbColor="#FFFFFF"
+            style={{ transform: [{ scaleX: 0.8 }, { scaleY: 0.8 }] }}
+          />
+        </View>
+        <View style={s.toolDivider} />
+        <View style={s.toolItem}>
           <Text style={s.toolLabel}>Signature</Text>
           <Switch
             value={sigOn}
@@ -181,6 +214,14 @@ export default function DocumentPreviewScreen({ navigation, route }: Props) {
           <Text style={s.toolLabel}>Template</Text>
         </TouchableOpacity>
       </View>
+
+      {isPublic && doc.public_slug ? (
+        <View style={s.linkHint}>
+          <Text style={s.linkHintText} numberOfLines={1}>
+            {publicDocumentUrl(doc.public_slug)}
+          </Text>
+        </View>
+      ) : null}
 
       {/* CTA */}
       <View style={s.cta}>
@@ -249,6 +290,14 @@ const s = StyleSheet.create({
   toolItem: { flexDirection: 'row', alignItems: 'center', gap: 6 },
   toolDivider: { width: 1, height: 24, backgroundColor: '#E2E8F0' },
   toolLabel: { fontSize: 11, color: '#64748B', fontWeight: '500' },
+  linkHint: {
+    backgroundColor: '#ECFDF5',
+    borderTopWidth: 1,
+    borderTopColor: '#A7F3D0',
+    paddingHorizontal: 16,
+    paddingVertical: 8,
+  },
+  linkHintText: { fontSize: 10, fontFamily: Platform.OS === 'ios' ? 'Menlo' : 'monospace', color: '#065F46' },
   cta: {
     paddingHorizontal: 16,
     paddingVertical: 12,

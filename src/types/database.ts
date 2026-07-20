@@ -134,6 +134,8 @@ export interface Database {
           currency: string
           use_signature: boolean
           pdf_url: string | null
+          is_public: boolean
+          public_slug: string | null
           created_at: string
           updated_at: string
         }
@@ -161,10 +163,13 @@ export interface Database {
           currency?: string
           use_signature?: boolean
           pdf_url?: string | null
+          is_public?: boolean
+          public_slug?: string | null
         }
         Update: {
           status?: DocumentStatus
           template_id?: string | null
+          issue_date?: string
           due_date?: string | null
           valid_until?: string | null
           paid_date?: string | null
@@ -180,6 +185,8 @@ export interface Database {
           currency?: string
           use_signature?: boolean
           pdf_url?: string | null
+          is_public?: boolean
+          public_slug?: string | null
         }
       }
       document_sender: {

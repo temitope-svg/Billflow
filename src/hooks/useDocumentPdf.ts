@@ -4,29 +4,34 @@ import { showAlert } from '../components/AppAlert'
 import { useAuth } from './useAuth'
 import {
   buildShareMessage,
-  copyShareableLink,
+  copyWebsiteLink,
   runWithGeneratedPdf,
   sharePdfFile,
   sharePdfToWhatsApp,
 } from '../services/documentPdf'
 import { useDateFormat } from './useDateFormat'
 
+export type ShareBusyAction = 'download' | 'whatsapp' | 'email' | 'share' | 'copy'
+
 const isUserCancel = (error: unknown): boolean => {
   const msg = (error as { message?: string })?.message?.toLowerCase() ?? ''
   return msg.includes('cancel') || msg.includes('did not share')
 }
 
-export function useDocumentPdf(doc: DocumentWithDetails | null) {
+export function useDocumentPdf(
+  doc: DocumentWithDetails | null,
+  onDocUpdated?: (doc: DocumentWithDetails) => void,
+) {
   const { user } = useAuth()
   const { dateFormat } = useDateFormat()
-  const [busy, setBusy] = useState(false)
+  const [busyAction, setBusyAction] = useState<ShareBusyAction | null>(null)
 
   const run = useCallback(
-    async (action: (filePath: string) => Promise<void>) => {
-      if (!doc || busy) return
-      setBusy(true)
+    async (action: ShareBusyAction, fn: (filePath: string) => Promise<void>) => {
+      if (!doc || busyAction) return
+      setBusyAction(action)
       try {
-        await runWithGeneratedPdf(doc, action, dateFormat, user?.id)
+        await runWithGeneratedPdf(doc, fn, dateFormat, user?.id)
       } catch (error) {
         if (!isUserCancel(error)) {
           const message =
@@ -34,37 +39,64 @@ export function useDocumentPdf(doc: DocumentWithDetails | null) {
           showAlert('Error', message)
         }
       } finally {
-        setBusy(false)
+        setBusyAction(null)
       }
     },
-    [doc, busy, dateFormat],
+    [doc, busyAction, dateFormat, user?.id],
   )
 
   const shareMessage = doc ? buildShareMessage(doc) : ''
 
+  const copyLink = useCallback(async () => {
+    if (!doc || busyAction) return
+
+    const doCopy = async () => {
+      setBusyAction('copy')
+      try {
+        const updated = await copyWebsiteLink(doc)
+        onDocUpdated?.(updated)
+        showAlert('Link copied', 'Website link copied to clipboard.')
+      } catch (error) {
+        const message =
+          error instanceof Error ? error.message : 'Could not copy link'
+        showAlert('Error', message)
+      } finally {
+        setBusyAction(null)
+      }
+    }
+
+    if (doc.is_public && doc.public_slug) {
+      await doCopy()
+      return
+    }
+
+    showAlert(
+      'Make document public?',
+      'Copying a link will make this document public so anyone with the link can view it on the website.',
+      [
+        { text: 'Cancel', style: 'cancel' },
+        { text: 'Make public & copy', onPress: () => { void doCopy() } },
+      ],
+    )
+  }, [doc, busyAction, onDocUpdated])
+
   return {
-    busy,
+    busyAction,
+    /** True while any share action is in progress (e.g. detail screen single button). */
+    busy: busyAction != null,
     downloadPdf: () =>
-      run(filePath => sharePdfFile(doc!, filePath, { saveToFiles: true })),
+      run('download', filePath => sharePdfFile(doc!, filePath, { saveToFiles: true })),
     sharePdf: () =>
-      run(filePath => sharePdfFile(doc!, filePath, { message: shareMessage })),
+      run('share', filePath => sharePdfFile(doc!, filePath, { message: shareMessage })),
     shareWhatsApp: () =>
-      run(filePath => sharePdfToWhatsApp(doc!, filePath, shareMessage)),
+      run('whatsapp', filePath => sharePdfToWhatsApp(doc!, filePath, shareMessage)),
     shareEmail: () =>
-      run(filePath =>
+      run('email', filePath =>
         sharePdfFile(doc!, filePath, {
           subject: doc!.document_number,
           message: shareMessage,
         }),
       ),
-    copyLink: () =>
-      run(async filePath => {
-        if (!user) throw new Error('You must be signed in to create a share link')
-        await copyShareableLink(user.id, doc!, filePath)
-        showAlert(
-          'Link copied',
-          'Shareable link copied to clipboard. Expires in 7 days.',
-        )
-      }),
+    copyLink,
   }
 }

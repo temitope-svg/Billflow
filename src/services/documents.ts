@@ -4,6 +4,7 @@ import {
   DocumentStatus,
   Database,
 } from '../types/database'
+import { buildPublicSlug } from '../utils/publicSlug'
 
 type DocumentInsert = Database['public']['Tables']['documents']['Insert']
 type DocumentUpdate = Database['public']['Tables']['documents']['Update']
@@ -188,6 +189,20 @@ export const updateDocument = (documentId: string, updates: DocumentUpdate) =>
     .eq('id', documentId)
     .select()
     .single()
+
+/** Toggle public visibility and ensure a stable public_slug when turning on. */
+export const setDocumentVisibility = (
+  doc: { id: string; document_number: string; public_slug?: string | null },
+  isPublic: boolean,
+) => {
+  const slug = isPublic
+    ? (doc.public_slug || buildPublicSlug(doc.document_number, doc.id))
+    : null
+  return updateDocument(doc.id, {
+    is_public: isPublic,
+    public_slug: slug,
+  })
+}
 
 export const updateDocumentSenderLogo = (documentId: string, logoUrl: string | null) =>
   supabase

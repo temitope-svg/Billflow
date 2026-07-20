@@ -1,6 +1,6 @@
 import React, { useState } from 'react'
 import { View, TouchableOpacity, StyleSheet, Text, Modal, Pressable, Image } from 'react-native'
-import { createBottomTabNavigator, BottomTabBarProps } from '@react-navigation/bottom-tabs'
+import { createBottomTabNavigator, BottomTabBarProps, BottomTabNavigationProp } from '@react-navigation/bottom-tabs'
 import { Home, FileText, Users, Settings, ChevronRight, ClipboardList, LucideIcon } from 'lucide-react-native'
 import { MainTabParams } from './types'
 import { DocumentType } from '../types/database'
@@ -8,6 +8,7 @@ import HomeStack from './stacks/HomeStack'
 import DocumentsStack from './stacks/DocumentsStack'
 import ClientsStack from './stacks/ClientsStack'
 import SettingsStack from './stacks/SettingsStack'
+import { ProfileSetupPrompt } from '../components/profile/ProfileSetupPrompt'
 
 const Tab = createBottomTabNavigator<MainTabParams>()
 
@@ -56,6 +57,7 @@ function TabBar({ state, descriptors, navigation }: BottomTabBarProps) {
 
   return (
     <>
+      <ProfileSetupPrompt navigation={navigation as BottomTabNavigationProp<MainTabParams>} />
       {/* Create type selector bottom sheet */}
       <Modal visible={showCreate} transparent animationType="slide" onRequestClose={() => setShowCreate(false)}>
         <Pressable style={sheet.backdrop} onPress={() => setShowCreate(false)}>

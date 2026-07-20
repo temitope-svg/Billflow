@@ -26,6 +26,7 @@ import { supabase } from '../../lib/supabase'
 import { showAlert } from '../../components/AppAlert'
 import { UserProfile } from '../../types/database'
 import Loader from '../../components/Loader'
+import { clearProfilePromptForLogin } from '../../utils/profilePrompt'
 
 type Props = {
   navigation: NativeStackNavigationProp<SettingsStackParams, 'SettingsHome'>
@@ -76,7 +77,10 @@ export default function SettingsHomeScreen({ navigation }: Props) {
       {
         text: 'Sign out',
         style: 'destructive',
-        onPress: () => supabase.auth.signOut(),
+        onPress: () => {
+          if (user) clearProfilePromptForLogin(user.id)
+          void supabase.auth.signOut()
+        },
       },
     ])
   }

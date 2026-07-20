@@ -14,26 +14,34 @@ import {
 } from 'react-native'
 import { SafeAreaView } from 'react-native-safe-area-context'
 import { NativeStackNavigationProp } from '@react-navigation/native-stack'
-import { RouteProp } from '@react-navigation/native'
+import { RouteProp, useNavigation, NavigationProp } from '@react-navigation/native'
 import { ChevronLeft, Trash2, Users, Search } from 'lucide-react-native'
-import { CreateStackParams } from '../../navigation/types'
+import { CreateStackParams, RootStackParams } from '../../navigation/types'
 import { useAuth } from '../../hooks/useAuth'
 import { getProfile } from '../../services/profile'
 import { getDocumentWithDetails, createDocument, updateDocumentFull, convertDocument, updateDocumentSenderLogo } from '../../services/documents'
 import { findClientMatches, createClient, getClients, getClient } from '../../services/clients'
 import { symbolFor } from '../../constants/currencies'
 import { showAlert } from '../../components/AppAlert'
+import { BusinessProfileSetupModal } from '../../components/profile/BusinessProfileSetupModal'
 import { DocumentType, UserProfile, LineItem, Client } from '../../types/database'
 import Loader from '../../components/Loader'
 import DateField from '../../components/DateField'
-import { formatUnitField, lineItemTotal, parseUnitField } from '../../utils/lineItems'
+import {
+  formatUnitField,
+  hasNoLeadingNumber,
+  hasTextBeforeNumber,
+  lineItemTotal,
+  parseUnitField,
+} from '../../utils/lineItems'
+import {
+  isBusinessProfileComplete,
+  markProfilePromptShownThisLogin,
+} from '../../utils/profilePrompt'
+import { navigateRootToBusinessProfile } from '../../navigation/navigationHelpers'
 
 const DATE_RE = /^\d{4}-\d{2}-\d{2}$/
 const isValidDate = (value: string) => DATE_RE.test(value) && !isNaN(new Date(`${value}T00:00:00`).getTime())
-
-// True only when the value has no leading number at all (e.g. "$2.5", "abc") —
-// "35kg" and "2.9$" are fine since parseFloat reads the leading digits.
-const hasNoLeadingNumber = (value: string) => value.trim() !== '' && isNaN(parseFloat(value.trim()))
 
 type Props = {
   navigation: NativeStackNavigationProp<CreateStackParams, 'DocumentDetails'>
@@ -71,12 +79,14 @@ const DOC_TITLE: Record<DocumentType, string> = {
 export default function DocumentDetailsScreen({ navigation, route }: Props) {
   const { templateId, documentType, parentId, clientId: presetClientId, editDocumentId } = route.params
   const { user } = useAuth()
+  const rootNav = useNavigation<NavigationProp<RootStackParams>>()
   const scrollRef = useRef<ScrollView>(null)
 
   const [profile, setProfile] = useState<UserProfile | null>(null)
   const [loadingInit, setLoadingInit] = useState(true)
   const [saving, setSaving] = useState(false)
   const [carriedOver, setCarriedOver] = useState(false)
+  const [showProfilePrompt, setShowProfilePrompt] = useState(false)
 
   // Client
   const [clientName, setClientName] = useState('')
@@ -192,6 +202,14 @@ export default function DocumentDetailsScreen({ navigation, route }: Props) {
         }
         setNotes(parent.notes ?? '')
         setTerms(parent.terms ?? '')
+        if (parent.vat_rate != null) {
+          setVatRate(String(parent.vat_rate))
+        } else if (profileRes.data?.default_vat_rate != null && documentType === 'invoice') {
+          setVatRate(String(profileRes.data.default_vat_rate))
+        }
+        if (parent.discount_amount) {
+          setDiscountAmount(String(parent.discount_amount))
+        }
         // For receipt: show items as read-only
         if (documentType === 'receipt') {
           setReadonlyItems(parent.line_items ?? [])
@@ -205,15 +223,23 @@ export default function DocumentDetailsScreen({ navigation, route }: Props) {
             }))
           )
         }
-      } else if (presetClientRes?.data) {
-        // Started from a client's page — pre-fill that client
-        const c = presetClientRes.data
-        setClientName(c.name ?? '')
-        setClientEmail(c.email ?? '')
-        setClientPhone(c.phone ?? '')
-        setClientAddress(c.address ?? '')
-        setSelectedClientId(c.id)
-        setClientTaxId(c.tax_id ?? '')
+      } else {
+        if (
+          documentType === 'invoice' &&
+          profileRes.data?.default_vat_rate != null
+        ) {
+          setVatRate(String(profileRes.data.default_vat_rate))
+        }
+        if (presetClientRes?.data) {
+          // Started from a client's page — pre-fill that client
+          const c = presetClientRes.data
+          setClientName(c.name ?? '')
+          setClientEmail(c.email ?? '')
+          setClientPhone(c.phone ?? '')
+          setClientAddress(c.address ?? '')
+          setSelectedClientId(c.id)
+          setClientTaxId(c.tax_id ?? '')
+        }
       }
 
       setLoadingInit(false)
@@ -234,6 +260,25 @@ export default function DocumentDetailsScreen({ navigation, route }: Props) {
     }, 300)
     return () => clearTimeout(timeout)
   }, [user, clientName, selectedClientId])
+
+  useEffect(() => {
+    if (loadingInit || !user || !profile) return
+    if (isBusinessProfileComplete(profile)) {
+      setShowProfilePrompt(false)
+      return
+    }
+    markProfilePromptShownThisLogin(user.id)
+    setShowProfilePrompt(true)
+  }, [profile, loadingInit, user])
+
+  const goToBusinessProfile = () => {
+    setShowProfilePrompt(false)
+    // Close CreateFlow modal, then open Settings → Business profile
+    rootNav.goBack()
+    setTimeout(() => {
+      navigateRootToBusinessProfile(rootNav)
+    }, 250)
+  }
 
   const pickClient = (client: Client) => {
     setClientName(client.name)
@@ -292,6 +337,10 @@ export default function DocumentDetailsScreen({ navigation, route }: Props) {
 
   const handlePreview = async () => {
     if (!user) return
+    if (!isBusinessProfileComplete(profile)) {
+      setShowProfilePrompt(true)
+      return
+    }
     if (!clientName.trim()) { showAlert('Required', 'Client name is required'); return }
     if (documentType !== 'receipt' && lineItems.every(i => !i.description.trim())) {
       showAlert('Required', 'Add at least one line item'); return
@@ -579,6 +628,7 @@ export default function DocumentDetailsScreen({ navigation, route }: Props) {
             <>
               <SectionHead title="Line items" badge={carriedOver ? 'carried over' : undefined} />
               {lineItems.map((item, idx) => {
+                const unitBad = hasTextBeforeNumber(item.unit)
                 const priceBad = hasNoLeadingNumber(item.unit_price)
                 return (
                   <View key={item._key} style={s.lineItem}>
@@ -600,12 +650,13 @@ export default function DocumentDetailsScreen({ navigation, route }: Props) {
                       <View style={{ flex: 1 }}>
                         <Text style={s.fieldLabel}>Unit</Text>
                         <TextInput
-                          style={s.inpEdit}
+                          style={[s.inpEdit, unitBad && s.inpEditError]}
                           placeholder="e.g. 4, kg, hrs"
                           value={item.unit}
                           onChangeText={v => updateItem(item._key, 'unit', v)}
                           placeholderTextColor="#94A3B8"
                         />
+                        {unitBad && <Text style={s.fieldError}>Start with a number</Text>}
                       </View>
                       <View style={{ flex: 1.2 }}>
                         <Text style={s.fieldLabel}>Unit price</Text>
@@ -776,6 +827,15 @@ export default function DocumentDetailsScreen({ navigation, route }: Props) {
           </Pressable>
         </Pressable>
       </Modal>
+
+      <BusinessProfileSetupModal
+        open={showProfilePrompt}
+        onSkip={() => setShowProfilePrompt(false)}
+        onClose={() => setShowProfilePrompt(false)}
+        onSetup={goToBusinessProfile}
+        title="Please fill your business profile"
+        description={`Please set up your business name and logo before creating this ${documentType}. We'll auto-fill them on every estimate, invoice and receipt.`}
+      />
     </SafeAreaView>
   )
 }

@@ -5,6 +5,7 @@ import { getTemplate, getTemplateFragments } from '../pdf-templates/registry'
 import { symbolFor } from '../constants/currencies'
 import { formatDate, DateFormatKey } from '../utils/formatDate'
 import { resolveLogoUrl } from '../utils/documentLogo'
+import { formatUnitField } from '../utils/lineItems'
 
 // A4 in points (react-native-html-to-pdf defaults to US Letter otherwise)
 const A4_WIDTH_PT = 595
@@ -37,7 +38,7 @@ const buildLineItemsRows = (items: LineItem[], currencySymbol: string, borderCol
   [...items]
     .sort((a, b) => a.position - b.position)
     .map(item => {
-      const unitDisplay = item.unit?.trim() || (item.quantity !== 1 ? String(item.quantity) : '')
+      const unitDisplay = formatUnitField(item.unit, item.quantity)
       return (
         '<tr>' +
         lineItemCell(escapeHtml(item.description), borderColor, 'left') +

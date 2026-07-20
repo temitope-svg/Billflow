@@ -11,7 +11,7 @@ import {
 } from 'react-native'
 import { SafeAreaView } from 'react-native-safe-area-context'
 import { NativeStackNavigationProp } from '@react-navigation/native-stack'
-import { Search, X, FileText, ClipboardList, LucideIcon } from 'lucide-react-native'
+import { Search, X, FileText, ClipboardList, Globe, Lock, LucideIcon } from 'lucide-react-native'
 import { DocumentsStackParams } from '../../navigation/types'
 import { useAuth } from '../../hooks/useAuth'
 import { getDocuments } from '../../services/documents'
@@ -42,6 +42,7 @@ interface DocRow {
   currency: string | null
   issue_date: string | null
   due_date?: string | null
+  is_public?: boolean
   recipient: { name: string } | null
 }
 
@@ -172,6 +173,14 @@ export default function DocumentsListScreen({ navigation }: Props) {
             <Text style={s.docNum}>{item.document_number}</Text>
             <View style={[s.badge, { backgroundColor: sc.bg }]}>
               <Text style={[s.badgeText, { color: sc.text }]}>{sc.label}</Text>
+            </View>
+            <View style={[s.visibilityBadge, { backgroundColor: item.is_public ? '#D1FAE5' : '#F1F5F9' }]}>
+              {item.is_public
+                ? <Globe size={9} color="#065F46" />
+                : <Lock size={9} color="#94A3B8" />}
+              <Text style={[s.visibilityText, { color: item.is_public ? '#065F46' : '#94A3B8' }]}>
+                {item.is_public ? 'Public' : 'Private'}
+              </Text>
             </View>
           </View>
           <Text style={s.recipient} numberOfLines={1}>
@@ -366,6 +375,15 @@ const s = StyleSheet.create({
   docNum: { fontSize: 13, fontWeight: '600', color: '#0F172A' },
   badge: { paddingHorizontal: 7, paddingVertical: 2, borderRadius: 6 },
   badgeText: { fontSize: 10, fontWeight: '600' },
+  visibilityBadge: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 3,
+    paddingHorizontal: 6,
+    paddingVertical: 2,
+    borderRadius: 6,
+  },
+  visibilityText: { fontSize: 9, fontWeight: '600' },
   recipient: { fontSize: 12, color: '#64748B' },
   amount: { fontSize: 13, fontWeight: '700' },
   date: { fontSize: 11, color: '#94A3B8' },

@@ -20,6 +20,7 @@ import { useAuth } from '../../hooks/useAuth'
 import { supabase } from '../../lib/supabase'
 import { uploadAvatar, deleteFile } from '../../services/storage'
 import { deleteAccount, signOut } from '../../services/auth'
+import { clearProfilePromptForLogin } from '../../utils/profilePrompt'
 import { showAlert } from '../../components/AppAlert'
 
 type Props = {
@@ -140,7 +141,14 @@ export default function AccountSettingsScreen({ navigation }: Props) {
   const handleSignOut = () => {
     showAlert('Sign out', 'Are you sure?', [
       { text: 'Cancel', style: 'cancel' },
-      { text: 'Sign out', style: 'destructive', onPress: () => supabase.auth.signOut() },
+      {
+        text: 'Sign out',
+        style: 'destructive',
+        onPress: () => {
+          if (user) clearProfilePromptForLogin(user.id)
+          void supabase.auth.signOut()
+        },
+      },
     ])
   }
 

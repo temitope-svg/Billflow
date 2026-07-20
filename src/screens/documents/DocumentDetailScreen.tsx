@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react'
+import React, { useCallback, useEffect, useState } from 'react'
 import {
   View,
   Text,
@@ -12,17 +12,38 @@ import {
 import { SafeAreaView } from 'react-native-safe-area-context'
 import { NativeStackNavigationProp } from '@react-navigation/native-stack'
 import { RouteProp, useNavigation, NavigationProp } from '@react-navigation/native'
-import { ChevronLeft, Share2, Trash2, CircleCheckBig, FileText, SquarePen, Eye } from 'lucide-react-native'
+import {
+  ChevronLeft,
+  Share2,
+  Trash2,
+  CircleCheckBig,
+  FileText,
+  SquarePen,
+  Eye,
+  Globe,
+  Lock,
+  Ban,
+  Copy,
+} from 'lucide-react-native'
+import Clipboard from '@react-native-clipboard/clipboard'
 import { DocumentsStackParams, RootStackParams } from '../../navigation/types'
-import { getDocumentWithDetails, getChildDocument, deleteDocument } from '../../services/documents'
+import {
+  getDocumentWithDetails,
+  getChildDocument,
+  deleteDocument,
+  updateDocument,
+  setDocumentVisibility,
+} from '../../services/documents'
 import { symbolFor } from '../../constants/currencies'
 import { DocumentType, DocumentWithDetails } from '../../types/database'
 import Loader from '../../components/Loader'
+import { showAlert } from '../../components/AppAlert'
 import { useDocumentPdf } from '../../hooks/useDocumentPdf'
 import { getStatusBadge } from '../../utils/documentStatus'
 import { formatUnitField } from '../../utils/lineItems'
 import { useDateFormat } from '../../hooks/useDateFormat'
 import { navigateToCreateFlow } from '../../navigation/navigationHelpers'
+import { publicDocumentUrl } from '../../utils/publicSlug'
 
 type Props = {
   navigation: NativeStackNavigationProp<DocumentsStackParams, 'DocumentDetail'>
@@ -54,7 +75,9 @@ export default function DocumentDetailScreen({ navigation, route }: Props) {
   const [childInvoiceId, setChildInvoiceId] = useState<string | null>(null)
   const [childReceiptId, setChildReceiptId] = useState<string | null>(null)
   const [loading, setLoading] = useState(true)
-  const { busy: pdfBusy, sharePdf } = useDocumentPdf(doc)
+  const [togglingPublic, setTogglingPublic] = useState(false)
+  const onDocUpdated = useCallback((updated: DocumentWithDetails) => setDoc(updated), [])
+  const { busy: pdfBusy, sharePdf, copyLink } = useDocumentPdf(doc, onDocUpdated)
 
   useEffect(() => {
     const load = async () => {
@@ -105,6 +128,58 @@ export default function DocumentDetailScreen({ navigation, route }: Props) {
 
   const handleSharePdf = () => sharePdf()
 
+  const handleTogglePublic = async () => {
+    if (!doc || togglingPublic) return
+    const next = !doc.is_public
+    setTogglingPublic(true)
+    const { data, error } = await setDocumentVisibility(doc, next)
+    setTogglingPublic(false)
+    if (error || !data) {
+      showAlert('Error', error?.message ?? 'Could not update visibility')
+      return
+    }
+    const updated = data as unknown as DocumentWithDetails
+    setDoc({ ...doc, is_public: updated.is_public, public_slug: updated.public_slug })
+    showAlert(
+      next ? 'Document is public' : 'Document is private',
+      next
+        ? 'Anyone with the website link can view this document.'
+        : 'Only you can view this document now.',
+    )
+  }
+
+  const handleCopyPublicLink = () => {
+    if (!doc?.public_slug) return
+    Clipboard.setString(publicDocumentUrl(doc.public_slug))
+    showAlert('Link copied', 'Website link copied to clipboard.')
+  }
+
+  const handleCancel = () => {
+    if (!doc) return
+    showAlert(
+      'Cancel document?',
+      `${doc.document_number} will be marked as cancelled. You can still view it later.`,
+      [
+        { text: 'Keep', style: 'cancel' },
+        {
+          text: 'Cancel document',
+          style: 'destructive',
+          onPress: async () => {
+            const { data, error } = await updateDocument(doc.id, { status: 'cancelled' })
+            if (error) {
+              showAlert('Could not cancel document', error.message)
+              return
+            }
+            if (data) {
+              setDoc({ ...doc, status: 'cancelled' })
+              showAlert('Document cancelled', `${doc.document_number} is now cancelled.`)
+            }
+          },
+        },
+      ],
+    )
+  }
+
   const handleDelete = () => {
     Alert.alert(
       'Delete document',
@@ -144,6 +219,10 @@ export default function DocumentDetailScreen({ navigation, route }: Props) {
   const canConvertToInvoice = doc.document_type === 'estimate' && !childInvoiceId && doc.status !== 'cancelled'
   const canViewReceipt = doc.document_type === 'invoice' && doc.status === 'paid' && !!childReceiptId
   const canIssueReceipt = doc.document_type === 'invoice' && doc.status === 'paid' && !childReceiptId
+  const canCancel =
+    doc.status !== 'cancelled' &&
+    doc.status !== 'paid' &&
+    doc.document_type !== 'receipt'
 
   return (
     <SafeAreaView style={s.safe} edges={['top']}>
@@ -185,9 +264,30 @@ export default function DocumentDetailScreen({ navigation, route }: Props) {
             <View style={[s.badge, { backgroundColor: sc.bg }]}>
               <Text style={[s.badgeText, { color: sc.text }]}>{sc.label}</Text>
             </View>
+            <View style={[s.visibilityBadge, { backgroundColor: doc.is_public ? '#D1FAE5' : '#F1F5F9' }]}>
+              {doc.is_public
+                ? <Globe size={10} color="#065F46" />
+                : <Lock size={10} color="#64748B" />}
+              <Text style={[s.visibilityText, { color: doc.is_public ? '#065F46' : '#64748B' }]}>
+                {doc.is_public ? 'Public' : 'Private'}
+              </Text>
+            </View>
             <Text style={[s.totalText, { color: accent }]}>{fmt(doc.total_amount)}</Text>
           </View>
         </View>
+
+        {doc.is_public && doc.public_slug ? (
+          <View style={s.publicLinkCard}>
+            <Text style={s.publicLinkLabel}>Public link</Text>
+            <Text style={s.publicLinkUrl} numberOfLines={1}>
+              {publicDocumentUrl(doc.public_slug)}
+            </Text>
+            <TouchableOpacity style={s.copyLinkBtn} onPress={handleCopyPublicLink}>
+              <Copy size={14} color="#065F46" />
+              <Text style={s.copyLinkText}>Copy</Text>
+            </TouchableOpacity>
+          </View>
+        ) : null}
 
         {/* Details card */}
         <View style={s.card}>
@@ -313,6 +413,36 @@ export default function DocumentDetailScreen({ navigation, route }: Props) {
             <Text style={s.chevron}>›</Text>
           </TouchableOpacity>
 
+          <View style={s.divider} />
+          <TouchableOpacity style={s.actionRow} onPress={handleTogglePublic} disabled={togglingPublic}>
+            <View style={[s.actionIcon, { backgroundColor: doc.is_public ? '#D1FAE5' : '#F1F5F9' }]}>
+              {togglingPublic ? (
+                <ActivityIndicator size="small" color="#065F46" />
+              ) : doc.is_public ? (
+                <Globe size={16} color="#065F46" />
+              ) : (
+                <Lock size={16} color="#64748B" />
+              )}
+            </View>
+            <Text style={[s.actionLabel, doc.is_public && { color: '#065F46' }]}>
+              {doc.is_public ? 'Make private' : 'Make public'}
+            </Text>
+            <Text style={s.chevron}>›</Text>
+          </TouchableOpacity>
+
+          {doc.is_public && doc.public_slug ? (
+            <>
+              <View style={s.divider} />
+              <TouchableOpacity style={s.actionRow} onPress={copyLink} disabled={pdfBusy}>
+                <View style={[s.actionIcon, { backgroundColor: '#ECFDF5' }]}>
+                  <Copy size={16} color="#065F46" />
+                </View>
+                <Text style={[s.actionLabel, { color: '#065F46' }]}>Copy website link</Text>
+                <Text style={s.chevron}>›</Text>
+              </TouchableOpacity>
+            </>
+          ) : null}
+
           {canMarkPaid && (
             <>
               <View style={s.divider} />
@@ -393,6 +523,19 @@ export default function DocumentDetailScreen({ navigation, route }: Props) {
             </>
           )}
 
+          {canCancel && (
+            <>
+              <View style={s.divider} />
+              <TouchableOpacity style={s.actionRow} onPress={handleCancel}>
+                <View style={[s.actionIcon, { backgroundColor: '#FEF3C7' }]}>
+                  <Ban size={16} color="#B45309" />
+                </View>
+                <Text style={[s.actionLabel, { color: '#B45309' }]}>Mark cancelled</Text>
+                <Text style={s.chevron}>›</Text>
+              </TouchableOpacity>
+            </>
+          )}
+
           <View style={s.divider} />
           <TouchableOpacity style={s.actionRow} onPress={handleDelete}>
             <View style={[s.actionIcon, { backgroundColor: '#FEE2E2' }]}>
@@ -454,7 +597,41 @@ const s = StyleSheet.create({
   recipientText: { fontSize: 13, color: '#475569' },
   badge: { paddingHorizontal: 10, paddingVertical: 4, borderRadius: 8 },
   badgeText: { fontSize: 11, fontWeight: '600' },
+  visibilityBadge: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    paddingHorizontal: 8,
+    paddingVertical: 3,
+    borderRadius: 6,
+  },
+  visibilityText: { fontSize: 10, fontWeight: '600' },
   totalText: { fontSize: 18, fontWeight: '700' },
+  publicLinkCard: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    backgroundColor: '#ECFDF5',
+    borderWidth: 1,
+    borderColor: '#A7F3D0',
+    borderRadius: 12,
+    paddingHorizontal: 12,
+    paddingVertical: 10,
+  },
+  publicLinkLabel: { fontSize: 11, fontWeight: '600', color: '#065F46' },
+  publicLinkUrl: { flex: 1, fontSize: 11, color: '#047857' },
+  copyLinkBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    backgroundColor: '#FFFFFF',
+    borderWidth: 1,
+    borderColor: '#A7F3D0',
+    borderRadius: 8,
+    paddingHorizontal: 8,
+    paddingVertical: 5,
+  },
+  copyLinkText: { fontSize: 11, fontWeight: '600', color: '#065F46' },
   card: {
     backgroundColor: '#FFFFFF',
     borderRadius: 14,

@@ -3,24 +3,16 @@ import Clipboard from '@react-native-clipboard/clipboard'
 import { DocumentWithDetails } from '../types/database'
 import { symbolFor } from '../constants/currencies'
 import { generateDocumentPdf } from './pdfGenerator'
-import { uploadPdf, getSignedUrl } from './storage'
-import { savePdfUrl } from './documents'
+import { setDocumentVisibility } from './documents'
 import { enrichDocWithProfileLogo } from '../utils/documentLogo'
 import { DateFormatKey } from '../utils/formatDate'
-
-const SIGNED_URL_TTL = 604800 // 7 days
+import { publicDocumentUrl } from '../utils/publicSlug'
 
 export const sanitizePdfFileName = (documentNumber: string) =>
   documentNumber.replace(/[^a-zA-Z0-9-_]/g, '_')
 
 const toFileUri = (filePath: string) =>
   filePath.startsWith('file://') ? filePath : `file://${filePath}`
-
-const readFileAsArrayBuffer = async (filePath: string): Promise<ArrayBuffer> => {
-  const res = await fetch(toFileUri(filePath))
-  if (!res.ok) throw new Error('Could not read generated PDF')
-  return res.arrayBuffer()
-}
 
 export const buildShareMessage = (doc: DocumentWithDetails): string => {
   const symbol = symbolFor(doc.currency)
@@ -74,38 +66,39 @@ export const sharePdfToWhatsApp = async (
   }
 }
 
-export const createShareableLink = async (
-  userId: string,
+/**
+ * Ensures the document is public, then returns the website `/d/{slug}` URL.
+ * Optionally updates local state via `onUpdated`.
+ */
+export const ensurePublicWebsiteLink = async (
   doc: DocumentWithDetails,
-  filePath: string,
-): Promise<string> => {
-  const safeName = sanitizePdfFileName(doc.document_number)
-  const data = await readFileAsArrayBuffer(filePath)
-  const { error: uploadError } = await uploadPdf(userId, safeName, data)
-  if (uploadError) throw uploadError
-
-  const { data: signed, error: signError } = await getSignedUrl(
-    'pdfs',
-    userId,
-    `${safeName}.pdf`,
-    SIGNED_URL_TTL,
-  )
-  if (signError || !signed?.signedUrl) {
-    throw signError ?? new Error('Could not create share link')
+): Promise<{ url: string; doc: DocumentWithDetails }> => {
+  if (doc.is_public && doc.public_slug) {
+    return { url: publicDocumentUrl(doc.public_slug), doc }
   }
 
-  await savePdfUrl(doc.id, signed.signedUrl)
-  return signed.signedUrl
+  const { data, error } = await setDocumentVisibility(doc, true)
+  if (error || !data) {
+    throw error ?? new Error('Could not make document public')
+  }
+
+  const updated: DocumentWithDetails = {
+    ...doc,
+    is_public: true,
+    public_slug: (data as { public_slug: string | null }).public_slug,
+  }
+
+  if (!updated.public_slug) {
+    throw new Error('Could not create public link')
+  }
+
+  return { url: publicDocumentUrl(updated.public_slug), doc: updated }
 }
 
-export const copyShareableLink = async (
-  userId: string,
-  doc: DocumentWithDetails,
-  filePath: string,
-): Promise<string> => {
-  const url = await createShareableLink(userId, doc, filePath)
+export const copyWebsiteLink = async (doc: DocumentWithDetails): Promise<DocumentWithDetails> => {
+  const { url, doc: updated } = await ensurePublicWebsiteLink(doc)
   Clipboard.setString(url)
-  return url
+  return updated
 }
 
 export const runWithGeneratedPdf = async <T>(

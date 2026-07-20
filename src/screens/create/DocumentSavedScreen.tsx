@@ -64,7 +64,9 @@ export default function DocumentSavedScreen({ navigation, route }: Props) {
   const accent = ACCENT[documentType]
   const isReceipt = documentType === 'receipt'
   const isInvoice = documentType === 'invoice'
-  const { busy, downloadPdf, sharePdf, shareWhatsApp, shareEmail, copyLink } = useDocumentPdf(doc)
+  const onDocUpdated = (updated: DocumentWithDetails) => setDoc(updated)
+  const { busyAction, downloadPdf, sharePdf, shareWhatsApp, shareEmail, copyLink } =
+    useDocumentPdf(doc, onDocUpdated)
 
   const goHome = () => navigateToMainTab(rootNav, 'HomeTab')
   const goDocuments = () => navigateToMainTab(rootNav, 'DocumentsTab')
@@ -132,7 +134,7 @@ export default function DocumentSavedScreen({ navigation, route }: Props) {
           iconColor={accent}
           title="Download PDF"
           desc="Save to device"
-          busy={busy}
+          busy={busyAction === 'download'}
           onPress={downloadPdf}
         />
         <ShareRow
@@ -141,7 +143,7 @@ export default function DocumentSavedScreen({ navigation, route }: Props) {
           iconColor="#25D366"
           title="WhatsApp"
           desc="Send directly to client"
-          busy={busy}
+          busy={busyAction === 'whatsapp'}
           onPress={shareWhatsApp}
         />
         {!isReceipt && (
@@ -151,7 +153,7 @@ export default function DocumentSavedScreen({ navigation, route }: Props) {
             iconColor="#4285F4"
             title="Gmail"
             desc="Email with PDF attached"
-            busy={busy}
+            busy={busyAction === 'email'}
             onPress={shareEmail}
           />
         )}
@@ -161,20 +163,18 @@ export default function DocumentSavedScreen({ navigation, route }: Props) {
           iconColor="#64748B"
           title="Other apps"
           desc="Telegram, Slack, Drive..."
-          busy={busy}
+          busy={busyAction === 'share'}
           onPress={sharePdf}
         />
-        {!isReceipt && (
-          <ShareRow
-            iconBg="#F8FAFC"
-            icon={Link2}
-            iconColor="#64748B"
-            title="Copy link"
-            desc="Shareable URL · expires 7d"
-            busy={busy}
-            onPress={copyLink}
-          />
-        )}
+        <ShareRow
+          iconBg="#F8FAFC"
+          icon={Link2}
+          iconColor="#64748B"
+          title="Copy link"
+          desc={doc.is_public ? 'Website link to view online' : 'Make public & copy website link'}
+          busy={busyAction === 'copy'}
+          onPress={copyLink}
+        />
 
         {/* Next steps */}
         <Text style={s.sectionLabel}>{isReceipt ? "YOU'RE DONE" : 'NEXT STEP'}</Text>

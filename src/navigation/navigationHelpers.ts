@@ -10,6 +10,12 @@ type RootNav = NavigationProp<RootStackParams>
 type TabNav = NavigationProp<MainTabParams>
 type DocsNav = NavigationProp<DocumentsStackParams>
 
+/** Settings stack with home under BusinessProfile so Back returns to Settings, not Home. */
+const businessProfileStackState = {
+  routes: [{ name: 'SettingsHome' as const }, { name: 'BusinessProfile' as const }],
+  index: 1,
+}
+
 export const navigateToCreateFlow = <S extends keyof CreateStackParams>(
   navigation: RootNav,
   screen: S,
@@ -33,5 +39,20 @@ export const navigateToDocumentDetail = (
   navigation.navigate('DocumentsTab', {
     screen: 'DocumentDetail',
     params: { documentId },
+  })
+}
+
+/** Open Business Profile with Settings home beneath it (from Main tabs). */
+export const navigateToBusinessProfile = (navigation: TabNav) => {
+  navigation.navigate('SettingsTab', {
+    state: businessProfileStackState,
+  })
+}
+
+/** Open Business Profile from root (e.g. after closing CreateFlow). */
+export const navigateRootToBusinessProfile = (navigation: RootNav) => {
+  navigation.navigate('Main', {
+    screen: 'SettingsTab',
+    params: { state: businessProfileStackState },
   })
 }
